@@ -38,7 +38,7 @@ class AppTest {
         assertTrue("should be German: ${said.translated}", said.translated.contains("Tisch"))
 
         rule.runOnUiThread { vm.onHeard("Für wie viele Personen?") }
-        rule.waitUntil(30_000) { vm.bubbles.size == 2 && vm.hints.any { it.text.contains("people") } }
+        rule.waitUntil(30_000) { vm.bubbles.size == 2 && vm.hints.any { it.text == "Just for two people, please." } }
         val heard = vm.bubbles[1]
         Log.i("CallHelperTest", "HEARD ${heard.original} -> ${heard.translated} | hints=${vm.hints.map { it.text }}")
         shot("2_conversation")
@@ -48,12 +48,13 @@ class AppTest {
         rule.waitForIdle()
         assertEquals(2, vm.bubbles.size)
         assertTrue(vm.draft.contains("…"))
+        shot("3_gap_with_keyboard")
         rule.onNodeWithTag("draft").performTextReplacement("For four people, please.")
-        shot("3_fill_gap")
-        rule.onNodeWithText("Say").performClick()
+        rule.onNodeWithText("Say").assertIsDisplayed().performClick()
         rule.waitUntil(30_000) { vm.bubbles.size == 3 }
         Log.i("CallHelperTest", "SAID ${vm.bubbles[2].original} -> ${vm.bubbles[2].translated}")
         assertTrue(vm.bubbles[2].translated.contains("vier", ignoreCase = true))
+        shot("4_after_reply")
         assertEquals("", vm.draft)
     }
 
@@ -79,7 +80,7 @@ class AppTest {
         rule.onNodeWithTag("menu").performClick()
         rule.onNodeWithText("Add API key").performClick()
         rule.onNodeWithTag("apiKey").performTextInput(fake)
-        shot("4_api_key")
+        shot("6_api_key")
         rule.onNodeWithText("Save key").performClick()
         rule.waitUntil(40_000) { vm.keyStatus.startsWith("Saved, but") }
         Log.i("CallHelperTest", "KEY STATUS ${vm.keyStatus}")

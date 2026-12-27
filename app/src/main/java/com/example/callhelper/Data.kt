@@ -32,7 +32,7 @@ val SCENARIOS = listOf(
     Scenario(
         "Book a table", "Book a table at a restaurant",
         listOf(
-            say("Hello, I would like to book a table, please."),
+            say("Hello, I would like to book a table."),
             fill("A table for … people, please."),
             fill("For today at … o'clock, please."),
             fill("My name is …"),
@@ -68,7 +68,7 @@ val SCENARIOS = listOf(
     Scenario(
         "Custom", "Custom request",
         listOf(
-            say("Hello, do you have a moment, please?"),
+            say("Hello, I am calling with a request."),
             say("Yes, please."),
             say("No, thank you."),
             say("Thank you for your help. Goodbye!"),

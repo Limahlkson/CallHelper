@@ -49,6 +49,9 @@ private fun Screen(vm: CallViewModel) {
     val list = rememberLazyListState()
     LaunchedEffect(vm.bubbles.size) { if (vm.bubbles.isNotEmpty()) list.animateScrollToItem(vm.bubbles.lastIndex) }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // With the keyboard open there is little room: keep only the conversation, text box and buttons.
+    val roomy = maxHeight > 600.dp
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Call Helper", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -64,13 +67,13 @@ private fun Screen(vm: CallViewModel) {
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (roomy) Row(verticalAlignment = Alignment.CenterVertically) {
             LangPicker("I speak", vm.mine, Modifier.weight(1f)) { vm.pickMine(it) }
             TextButton(onClick = { vm.swapLanguages() }) { Text("Swap") }
             LangPicker("They speak", vm.theirs, Modifier.weight(1f)) { vm.pickTheirs(it) }
         }
 
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (roomy) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SCENARIOS.forEachIndexed { i, s ->
                 FilterChip(selected = vm.scenarioIndex == i, onClick = { vm.pickScenario(i) }, label = { Text(s.title) })
             }
@@ -101,7 +104,7 @@ private fun Screen(vm: CallViewModel) {
             if (vm.partial.isNotBlank()) item { Text("${vm.partial}…", style = MaterialTheme.typography.bodyMedium) }
         }
 
-        if (vm.hints.isNotEmpty()) {
+        if (roomy && vm.hints.isNotEmpty()) {
             Text("Say next", style = MaterialTheme.typography.labelLarge)
             vm.hints.forEach { p ->
                 OutlinedButton(
@@ -111,7 +114,7 @@ private fun Screen(vm: CallViewModel) {
                 ) { Text(p.text, Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }
-        if (vm.phrases.isNotEmpty()) {
+        if (roomy && vm.phrases.isNotEmpty()) {
             Text("Phrases", style = MaterialTheme.typography.labelLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 vm.phrases.forEach { p ->
@@ -128,6 +131,7 @@ private fun Screen(vm: CallViewModel) {
             onClick = { if (vm.listening) vm.stopListening() else mic.launch(Manifest.permission.RECORD_AUDIO) },
             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("listen"),
         ) { Text(if (vm.listening) "Listening… tap to stop" else "Listen to them (${vm.theirs.name})") }
+    }
     }
 
     if (settings) KeyDialog(vm) { settings = false }

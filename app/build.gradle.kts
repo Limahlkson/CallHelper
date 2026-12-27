@@ -12,10 +12,13 @@ android {
         applicationId = "com.example.callhelper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
+
+    packaging { jniLibs { useLegacyPackaging = true } } // compressed: much smaller download
 
     buildFeatures {
         compose = true
