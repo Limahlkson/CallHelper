@@ -3,6 +3,7 @@
 import os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 PKG = "com.example.callhelper"; OUT = "out/screens"; os.makedirs(OUT, exist_ok=True)
+os.environ["OMP_THREAD_LIMIT"] = "1" # tesseract crawls when its threads fight the emulator for the CPU
 def adb(*a): return subprocess.run(["adb", *a], capture_output=True, text=True).stdout
 def sh(c): return adb("shell", c)
 def shot(n): open(f"{OUT}/{n}.png", "wb").write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
@@ -34,6 +35,7 @@ def ocr(png="/tmp/o.png"):
             out.append({"text": " ".join(i[0] for i in w), "bounds": f"[{x1},{y1}][{x2},{y2}]"})
     return out
 def find(t, secs=20):
+    if OCR: secs = max(secs, 60)
     end = time.time() + secs
     while True:
         m = [n for n in ocr() if re.search(t, n["text"], re.I)] if OCR else match(nodes(), t)
@@ -47,7 +49,10 @@ def tap(t, secs=20, last=False):
 def top(): return (re.search(r"topResumedActivity=.*? (\S+/\S+)", sh("dumpsys activity activities")) or [0, "?"])[1]
 def need(ok, what):
     print(("FLOW ok: " if ok else "FLOW FAIL: ") + what, flush=True)
-    if not ok: shot("FAIL"); sys.exit(1)
+    if not ok:
+        shot("FAIL")
+        if OCR: print("OCR reads:", [n["text"] for n in ocr()][:60])
+        sys.exit(1)
 def wait(f, secs):
     end = time.time() + secs
     while not f():
@@ -62,6 +67,8 @@ sh(f"appops set {PKG} ACCESS_RESTRICTED_SETTINGS deny")
 sh(f"am start -W -n {PKG}/.MainActivity")
 need(bool(find("Setup")), "setup helper opens by itself on first start")
 shot("s1_first_start")
+t0 = time.time(); r = [n["text"] for n in ocr()]; print(f"FLOW ocr check {time.time()-t0:.1f}s:", r[:12], flush=True)
+need(any("Languages and downloads" in x for x in r), "screenshot reading works on this machine")
 need(wait(lambda: match(nodes(), "Download"), 120), "translation downloaded, speech download offered")
 tap("Download"); shot("s2_downloading")
 need(bool(find("Allow microphone", 180)), "downloads finished, moved on to microphone")
