@@ -95,7 +95,7 @@ private fun Screen(vm: CallViewModel) {
                     DropdownMenuItem(text = { Text("Previous talks") }, onClick = { menu = false; vm.historyOpen = true })
                     DropdownMenuItem(text = { Text("Clear conversation") }, onClick = { menu = false; vm.newCall() })
                     DropdownMenuItem(
-                        text = { Text(if (vm.hasKey) "AI hints: on" else "Add API key") },
+                        text = { Text(if (!vm.hasKey) "Add API key" else if (vm.claudeTranslates) "Claude: hints and translation" else "Claude: hints") },
                         onClick = { menu = false; vm.clearKeyStatus(); settings = true },
                     )
                 }
@@ -223,14 +223,19 @@ private fun KeyDialog(vm: CallViewModel, onClose: () -> Unit) {
     var key by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("AI reply hints") },
+        title = { Text("Claude") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     if (vm.hasKey) "A key is saved on this phone. Paste a new one to replace it."
-                    else "Paste a Claude API key to get smarter hints. It is stored encrypted on this phone. The app works without one."
+                    else "Paste a Claude API key to get smarter hints, and AI that can hold a real conversation. It is stored encrypted on this phone. The app works without one."
                 )
-                Text("With a key, the text of the conversation is sent to Anthropic to write the hints.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (vm.hasKey) "Claude translates what they say" else "Claude translates what they say (needs a key)", Modifier.weight(1f))
+                    Switch(vm.claudeTranslates, { vm.setClaudeTranslates(it) }, Modifier.testTag("claudeSwitch"), enabled = vm.hasKey)
+                }
+                Text("Better with times and half-heard sentences. It costs a little per call.", style = MaterialTheme.typography.bodySmall)
+                Text("With a key, the text of the conversation is sent to Anthropic. Sound is never sent.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     key, { key = it }, Modifier.fillMaxWidth().testTag("apiKey"), singleLine = true,
                     label = { Text("API key") }, visualTransformation = PasswordVisualTransformation(),
@@ -301,7 +306,7 @@ fun BubbleView(b: Bubble, sounds: Boolean, onTap: (() -> Unit)?) {
             modifier = Modifier.widthIn(max = 320.dp).testTag(if (b.mine) "mine" else "theirs").clickable(enabled = b.mine && onTap != null) { onTap?.invoke() },
         ) {
             Column(Modifier.padding(10.dp)) {
-                Text(if (!b.mine) "Them" else (if (b.ai) "AI for you" else "You") + (if (onTap != null) " (tap to repeat)" else ""), style = MaterialTheme.typography.labelSmall)
+                Text(if (!b.mine) (if (b.byClaude) "Them · translated by Claude" else "Them") else (if (b.ai) "AI for you" else "You") + (if (onTap != null) " (tap to repeat)" else ""), style = MaterialTheme.typography.labelSmall)
                 if (like != null) {
                     Text(like, Modifier.testTag("like"), style = if (onTap != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
                     Text("${b.theirLang}: ${b.translated}", style = MaterialTheme.typography.bodyMedium)

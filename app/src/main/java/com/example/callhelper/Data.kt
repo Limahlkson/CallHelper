@@ -103,5 +103,20 @@ fun offlineHints(heardEnglish: String?, scenario: Scenario, used: Set<String>): 
     return (next.take(2) + REPEAT).take(3)
 }
 
-/** [ai]: said by the AI on the user's behalf. */
-data class Bubble(val mine: Boolean, val original: String, val translated: String, val theirLang: String, val ai: Boolean = false)
+/** [ai]: said by the AI on the user's behalf. [byClaude]: translated by Claude instead of on the phone. */
+data class Bubble(val mine: Boolean, val original: String, val translated: String, val theirLang: String, val ai: Boolean = false, val byClaude: Boolean = false)
+
+private val GERMAN_HOURS = "ein|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf"
+private val GERMAN_TIME = Regex("\\b(halb|drei ?viertel|viertel (?:vor|nach)) ($GERMAN_HOURS)\\b(?: uhr\\b)?", RegexOption.IGNORE_CASE)
+
+/** "halb acht" is 7:30, which the phone's translator gets wrong. Writes such times as digits before translating. */
+fun germanTimesAsDigits(text: String): String = GERMAN_TIME.replace(text) { m ->
+    val hour = GERMAN_HOURS.split("|").indexOf(m.groupValues[2].lowercase()).coerceAtLeast(1)
+    val before = if (hour == 1) 12 else hour - 1
+    val kind = m.groupValues[1].lowercase()
+    when {
+        kind == "halb" -> "$before:30 Uhr"
+        kind.endsWith("nach") -> "$hour:15 Uhr"
+        else -> "$before:45 Uhr" // viertel vor, drei viertel
+    }
+}

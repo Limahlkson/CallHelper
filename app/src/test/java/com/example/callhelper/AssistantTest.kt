@@ -24,6 +24,12 @@ class AssistantTest {
         assertNull(reply("Would that suit you?")); assertNull(reply("Unfortunately we are fully booked."))
         assertNull(reply("We need a deposit of 50 euros."))
     }
+    @Test fun germanClockTimes() {
+        assertEquals("um 7:30 Uhr voll geht auch neun uhr", germanTimesAsDigits("um halb acht voll geht auch neun uhr"))
+        assertEquals("12:30 Uhr", germanTimesAsDigits("halb eins")); assertEquals("7:45 Uhr oder 8:15 Uhr", germanTimesAsDigits("viertel vor acht oder viertel nach acht uhr"))
+        assertEquals("7:45 Uhr", germanTimesAsDigits("dreiviertel acht")); assertEquals("halb voll", germanTimesAsDigits("halb voll"))
+        assertEquals("um acht uhr für zwei", germanTimesAsDigits("um acht uhr für zwei"))
+    }
     @Test fun whoDecides() {
         fun t(m: String, a: Double, s: String, b: Double, v: DoubleArray? = null) = Turn(Side(m, a), Side(s, b), v, if (v == null) 0 else 200)
         val me = doubleArrayOf(1.0, 0.0); val other = doubleArrayOf(0.0, 1.0); val who = Who(me)

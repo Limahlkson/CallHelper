@@ -66,6 +66,11 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     /** The next thing heard is most likely the person who picked up. */
     internal var expectGreeting = false
 
+    /** Optional: Claude translates what they say. Needs an API key. */
+    var claudeTranslates by mutableStateOf(prefs.getBoolean("claude_translates", false)); private set
+    @JvmName("changeClaudeTranslates") fun setClaudeTranslates(on: Boolean) { claudeTranslates = on; prefs.edit().putBoolean("claude_translates", on).apply() }
+    private var betterJob: Job? = null
+
     // Voice training
     var trainingOpen by mutableStateOf(false)
     var trainLines by mutableStateOf(listOf<String>()); private set
@@ -173,7 +178,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     fun retry() = prepare()
 
     fun newCall() {
-        hintJob?.cancel(); aiJob?.cancel(); stopListening(); tts?.stop()
+        hintJob?.cancel(); aiJob?.cancel(); betterJob?.cancel(); stopListening(); tts?.stop()
         aiThinking = false; aiAsk = ""; aiDone = false; aiOpened = false; aiNotes.clear()
         who.newCall(); lastTurn = null; lastLine = null; lastWasMe = null; swapTo = ""; expectGreeting = false; hintSays.clear()
         bubbles.clear(); hints.clear(); usedEnglish.clear(); draft = ""; lastSaid = null
@@ -300,6 +305,10 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     /** Shows a line and saves the talk so far, so nothing is lost if the app closes mid-call. */
     private fun addLine(b: Bubble) {
         bubbles.add(b)
+        saveTalk()
+    }
+
+    private fun saveTalk() {
         if (!keepHistory) return
         if (talkId == 0L) talkId = System.currentTimeMillis()
         val t = Talk(talkId, talkName, talkNumber, scenario.title, mine.name, theirs.name, bubbles.toList())
@@ -374,7 +383,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         // The app's own voice, or the user reading out what the app suggested
         if (System.currentTimeMillis() - lastSaidAt < 25_000 && isOwnVoice(t.theirs.text, lastSaid)) return
         if (mode == Mode.GUIDE && (hintSays.values.any { isOwnVoice(t.theirs.text, it) } || (who.voice(t) > 0.1 && who.language(t) < -0.1))) return
-        val theirsEnglish = if (t.theirs.text.isBlank()) "" else runCatching { translator.translate(t.theirs.text, theirs, ENGLISH) }.getOrDefault("")
+        val theirsEnglish = if (t.theirs.text.isBlank()) "" else runCatching { fromThem(t.theirs.text, ENGLISH) }.getOrDefault("")
         val score = who.score(t, Who.clue(t, theirsEnglish, expectGreeting, lastWasMe, phrases.map { it.text }))
         expectGreeting = false
         who.learnThem(t, score)
@@ -453,12 +462,32 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun theySaid(heard: String) {
         try {
-            val inMine = translator.translate(heard, theirs, mine)
-            addLine(Bubble(false, heard, inMine, theirs.name))
+            val line = Bubble(false, heard, fromThem(heard, mine), theirs.name)
+            addLine(line)
+            improve(line)
             if (mode == Mode.AI) aiTurn(heard) else refreshHints(heard)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) { status = "Could not translate what they said." }
+    }
+
+    private suspend fun fromThem(text: String, to: Lang) = translator.translate(if (theirs == GERMAN) germanTimesAsDigits(text) else text, theirs, to)
+
+    /** The phone's own translation is shown at once; Claude's replaces it about a second later. */
+    private fun improve(line: Bubble) {
+        val key = if (claudeTranslates) keys.load() else ""
+        if (key.isBlank()) return
+        val before = bubbles.dropLast(1)
+        betterJob = viewModelScope.launch {
+            try {
+                val better = line.copy(translated = Hints.translate(key, line.original, theirs, mine, goal(), before), byClaude = true)
+                val at = bubbles.indexOfLast { it === line }
+                if (at < 0) return@launch // taken back, or a new call has started
+                bubbles[at] = better
+                if (lastLine === line) lastLine = better
+                saveTalk()
+            } catch (e: Hints.HintError) { status = "Claude could not translate: ${e.message}. Showing the phone's own translation." }
+        }
     }
 
     // ---- The AI talks ----
@@ -512,7 +541,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                     aiAsk = step.ask; aiDone = step.done
                     return@launch
                 } catch (e: Hints.HintError) { status = "The AI is not available: ${e.message}. Using built-in answers." }
-                val english = heard?.let { translator.translate(it, theirs, ENGLISH) }.orEmpty()
+                val english = heard?.let { fromThem(it, ENGLISH) }.orEmpty()
                 val reply = Assistant.builtInReply(english, details)
                 if (reply != null) sayEnglish(reply.text)
                 else { aiAsk = "I don't know what to answer. Tap an answer, or just say it."; refreshHints(heard) }
@@ -576,12 +605,13 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         hintJob?.cancel()
         hintJob = viewModelScope.launch {
             // Offline hints first, so there is always something to tap at once.
-            val heardEnglish = heard?.let { translator.translate(it, theirs, ENGLISH) }
+            val heardEnglish = heard?.let { fromThem(it, ENGLISH) }
             val offline = offlineHints(heardEnglish, scenario, usedEnglish).map { localise(details.fill(it), it.text) }
             showHints(offline)
 
             val key = keys.load()
             if (key.isBlank() || mode == Mode.AI) return@launch
+            betterJob?.join() // the hints should build on the better translation
             try {
                 val about = goal() + details.summary.let { if (it.isBlank()) "" else " ($it)" }
                 val ai = Hints.suggest(key, about, mine, theirs, bubbles.toList())
