@@ -1,0 +1,100 @@
+package com.example.callhelper
+
+import android.graphics.Bitmap
+import android.util.Log
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class AppTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val vm get() = rule.activity.vm
+
+    @Before fun ready() {
+        // First run really downloads the language packs.
+        rule.waitUntil(180_000) { !vm.preparing && vm.phrases.isNotEmpty() }
+    }
+
+    private fun shot(name: String) {
+        rule.waitForIdle(); Thread.sleep(700)
+        val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        File(rule.activity.getExternalFilesDir(null), "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    @Test fun bookATableConversation() {
+        shot("1_start")
+        rule.onAllNodesWithTag("phrase")[0].performClick()
+        rule.waitUntil(30_000) { vm.bubbles.size == 1 && vm.hints.isNotEmpty() }
+        val said = vm.bubbles[0]
+        Log.i("CallHelperTest", "SAID ${said.original} -> ${said.translated} | ttsReady=${vm.ttsReady} status='${vm.status}'")
+        assertTrue("should be German: ${said.translated}", said.translated.contains("Tisch"))
+
+        rule.runOnUiThread { vm.onHeard("Für wie viele Personen?") }
+        rule.waitUntil(30_000) { vm.bubbles.size == 2 && vm.hints.any { it.text.contains("people") } }
+        val heard = vm.bubbles[1]
+        Log.i("CallHelperTest", "HEARD ${heard.original} -> ${heard.translated} | hints=${vm.hints.map { it.text }}")
+        shot("2_conversation")
+
+        // A hint with a gap must go to the text box, not be spoken.
+        rule.onAllNodesWithTag("hint")[0].performClick()
+        rule.waitForIdle()
+        assertEquals(2, vm.bubbles.size)
+        assertTrue(vm.draft.contains("…"))
+        rule.onNodeWithTag("draft").performTextReplacement("For four people, please.")
+        shot("3_fill_gap")
+        rule.onNodeWithText("Say").performClick()
+        rule.waitUntil(30_000) { vm.bubbles.size == 3 }
+        Log.i("CallHelperTest", "SAID ${vm.bubbles[2].original} -> ${vm.bubbles[2].translated}")
+        assertTrue(vm.bubbles[2].translated.contains("vier", ignoreCase = true))
+        assertEquals("", vm.draft)
+    }
+
+    @Test fun speechOutputEngineConnects() {
+        rule.waitUntil(30_000) { vm.ttsReady }
+    }
+
+    @Test fun everyScenarioAndSwapLoads() {
+        for (i in SCENARIOS.indices) {
+            rule.runOnUiThread { vm.pickScenario(i) }
+            rule.waitUntil(60_000) { !vm.preparing && vm.phrases.size == SCENARIOS[i].phrases.size }
+            assertEquals("", vm.status)
+        }
+        rule.runOnUiThread { vm.swapLanguages() }
+        rule.waitUntil(60_000) { !vm.preparing && vm.phrases.isNotEmpty() }
+        assertEquals("German", vm.mine.name)
+        Log.i("CallHelperTest", "GERMAN PHRASES ${vm.phrases.map { it.text }}")
+        shot("5_german_user")
+    }
+
+    @Test fun apiKeyMenuSavesEncryptedAndCanBeRemoved() {
+        val fake = "sk-ant-not-a-real-key"
+        rule.onNodeWithTag("menu").performClick()
+        rule.onNodeWithText("Add API key").performClick()
+        rule.onNodeWithTag("apiKey").performTextInput(fake)
+        shot("4_api_key")
+        rule.onNodeWithText("Save key").performClick()
+        rule.waitUntil(40_000) { vm.keyStatus.startsWith("Saved, but") }
+        Log.i("CallHelperTest", "KEY STATUS ${vm.keyStatus}")
+        assertEquals(fake, KeyStorage(rule.activity).load())
+        assertFalse(vm.keys.rawStored()!!.contains(fake))
+        rule.onNodeWithText("Remove key").performClick()
+        rule.waitForIdle()
+        assertEquals("", KeyStorage(rule.activity).load())
+        assertFalse(vm.hasKey)
+    }
+
+    @Test fun listenButtonDoesNotCrash() {
+        rule.onNodeWithTag("listen").performClick()
+        Thread.sleep(4000)
+        rule.waitForIdle()
+        Log.i("CallHelperTest", "LISTEN listening=${vm.listening} status='${vm.status}'")
+    }
+}

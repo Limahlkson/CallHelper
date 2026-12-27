@@ -17,55 +17,96 @@ val LANGUAGES = listOf(
     Lang("Polish", TranslateLanguage.POLISH, "pl-PL"),
     Lang("Turkish", TranslateLanguage.TURKISH, "tr-TR"),
 )
+val ENGLISH = LANGUAGES[0]
 
-/** Scripted phrases are written in English and translated on demand. */
-data class Scenario(val title: String, val goal: String, val phrases: List<String>, val nextHints: List<String>)
+/** A phrase with [fill] = true has a gap: tapping it opens it in the text box instead of saying it. */
+data class Phrase(val text: String, val fill: Boolean = false)
 
+data class Scenario(val title: String, val goal: String, val phrases: List<Phrase>)
+
+private fun say(t: String) = Phrase(t)
+private fun fill(t: String) = Phrase(t, fill = true)
+
+/** Phrases are written in English and translated on the phone into the user's language. */
 val SCENARIOS = listOf(
     Scenario(
-        "Book a table",
-        "Book a table at a restaurant",
+        "Book a table", "Book a table at a restaurant",
         listOf(
-            "Hello, I would like to book a table, please.",
-            "A table for two people, please.",
-            "For tonight at 7 pm, if possible.",
-            "Do you have anything a bit later?",
-            "Could you put it under the name Smith?",
-            "I have a food allergy. Can you note that?",
-            "Thank you, that is perfect. Goodbye!",
+            say("Hello, I would like to book a table, please."),
+            fill("A table for … people, please."),
+            fill("For today at … o'clock, please."),
+            fill("My name is …"),
+            say("Do you have anything a bit later?"),
+            fill("I have a food allergy: …"),
+            say("Thank you, that is perfect. Goodbye!"),
         ),
-        listOf("For how many people?", "At what time?", "What name is it under?"),
     ),
     Scenario(
-        "Doctor's appointment",
-        "Book a doctor's appointment",
+        "Doctor", "Book a doctor's appointment",
         listOf(
-            "Hello, I would like to make an appointment with the doctor.",
-            "It is not an emergency, but I would like to be seen soon.",
-            "Do you have anything this week?",
-            "Can I come in the morning?",
-            "My date of birth is...",
-            "Do I need to bring anything with me?",
-            "Could you repeat that more slowly, please?",
-            "Thank you, see you then.",
+            say("Hello, I would like to make an appointment with the doctor."),
+            fill("My problem is: …"),
+            say("It is not an emergency, but I would like to be seen soon."),
+            say("Do you have anything this week?"),
+            fill("My name is …"),
+            fill("My date of birth is …"),
+            say("Do I need to bring anything with me?"),
+            say("Thank you, see you then."),
         ),
-        listOf("Are you registered with us?", "What is it about?", "What is your date of birth?"),
     ),
     Scenario(
-        "Make an enquiry",
-        "Ask for information",
+        "Enquiry", "Ask for information",
         listOf(
-            "Hello, I have a question, please.",
-            "What are your opening hours?",
-            "How much does it cost?",
-            "Do I need to book in advance?",
-            "Could you spell that, please?",
-            "Could you send me the details by email?",
-            "Thank you for your help.",
+            say("Hello, I have a question, please."),
+            say("What are your opening hours?"),
+            say("How much does it cost?"),
+            say("Do I need to book in advance?"),
+            say("Could you send me the details by email?"),
+            say("Thank you for your help. Goodbye!"),
         ),
-        listOf("How can I help you?", "Can I take your name?", "Please hold the line."),
     ),
-    Scenario("Custom", "Custom request (the user types what they want)", emptyList(), emptyList()),
+    Scenario(
+        "Custom", "Custom request",
+        listOf(
+            say("Hello, do you have a moment, please?"),
+            say("Yes, please."),
+            say("No, thank you."),
+            say("Thank you for your help. Goodbye!"),
+        ),
+    ),
 )
 
-data class Bubble(val mine: Boolean, val original: String, val translated: String)
+/** Offline hints: if what THEY said (in English) matches, these are sensible answers from ME. */
+private val REPLIES: List<Pair<Regex, List<Phrase>>> = listOf(
+    Regex("birth|born") to listOf(fill("My date of birth is …")),
+    Regex("how many|people|persons|guests") to listOf(fill("For … people, please."), say("Just for two people, please.")),
+    Regex("what time|when|which day|what day|date would") to listOf(fill("At … o'clock, please."), say("As early as possible, please."), say("What times do you have free?")),
+    Regex("spell") to listOf(fill("It is spelled: …")),
+    Regex("name") to listOf(fill("My name is …")),
+    Regex("phone|telephone|number|reach you") to listOf(fill("My phone number is …")),
+    Regex("insurance|insured") to listOf(fill("My insurance is with …"), say("I will pay for it myself.")),
+    Regex("patient|been here before|been with us|registered") to listOf(say("Yes, I have been to you before."), say("No, this is my first time.")),
+    Regex("problem|symptom|what is it about|what's it about|complaint|reason") to listOf(fill("It is about …"), say("I have been in pain for a few days.")),
+    Regex("full|booked|nothing available|no appointment|unfortunately|not possible|closed") to listOf(say("Do you have anything on another day?"), say("Is there a waiting list?"), say("Okay, thank you anyway. Goodbye!")),
+    Regex("moment|hold on|hold the line|wait|one second") to listOf(say("Yes, of course. I will wait.")),
+    Regex("how can i help|what can i do|can i help") to emptyList(), // falls through to the opening phrases
+    Regex("does that|is that ok|would that|suit you|work for you|all right|alright|okay\\?") to listOf(say("Yes, that works for me."), say("No, that does not suit me. Do you have anything else?")),
+    Regex("goodbye|bye|see you") to listOf(say("Thank you, goodbye!")),
+)
+
+val REPEAT = say("Could you repeat that more slowly, please?")
+
+/** Up to 3 replies in English, given what they said (English) and what I have already said (English). */
+fun offlineHints(heardEnglish: String?, scenario: Scenario, used: Set<String>): List<Phrase> {
+    val out = LinkedHashSet<Phrase>()
+    if (heardEnglish != null) {
+        val h = heardEnglish.lowercase()
+        REPLIES.filter { it.first.containsMatchIn(h) }.forEach { out.addAll(it.second) }
+    }
+    val understood = out.isNotEmpty()
+    val next = scenario.phrases.filter { it.text !in used }
+    if (understood) return (out.take(2) + REPEAT).take(3)
+    return (next.take(2) + REPEAT).take(3)
+}
+
+data class Bubble(val mine: Boolean, val original: String, val translated: String, val theirLang: String)
