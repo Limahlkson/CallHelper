@@ -29,7 +29,7 @@ data class Details(val name: String = "", val people: String = "", val day: Stri
 }
 
 /** The next thing for the AI to do. [say] is in their language, [meaning] the same in the user's. */
-data class Step(val say: String, val meaning: String, val ask: String, val done: Boolean)
+data class AiStep(val say: String, val meaning: String, val ask: String, val done: Boolean)
 
 object Assistant {
     /** Always said first: people have a right to know that they are talking to a machine. */
@@ -56,7 +56,7 @@ object Assistant {
     }
 
     /** Asks Claude for the next line. [history] is the talk so far, [note] a private word from the user. */
-    suspend fun next(key: String, d: Details, goal: String, mine: Lang, theirs: Lang, history: List<Bubble>, notes: List<String>): Step {
+    suspend fun next(key: String, d: Details, goal: String, mine: Lang, theirs: Lang, history: List<Bubble>, notes: List<String>): AiStep {
         val talk = history.takeLast(20).joinToString("\n") { if (it.mine) "You said: ${it.translated}" else "They said: ${it.original}" }
         val prompt = """
             You are making a phone call for a person who speaks ${mine.name}. The other person speaks ${theirs.name}. Your words are read aloud to them.
@@ -89,10 +89,10 @@ object Assistant {
         return parse(Hints.ask(key, 500, prompt))
     }
 
-    fun parse(text: String): Step {
+    fun parse(text: String): AiStep {
         try {
             val o = JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1))
-            return Step(o.optString("say").trim(), o.optString("meaning").trim(), o.optString("ask").trim().takeIf { it != "null" }.orEmpty(), o.optBoolean("done"))
+            return AiStep(o.optString("say").trim(), o.optString("meaning").trim(), o.optString("ask").trim().takeIf { it != "null" }.orEmpty(), o.optBoolean("done"))
         } catch (e: Exception) { throw Hints.HintError("the reply could not be read") }
     }
 }
