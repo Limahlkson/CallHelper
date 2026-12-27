@@ -54,6 +54,7 @@ class AppTest {
         rule.waitUntil(30_000) { vm.bubbles.size == 3 }
         Log.i("CallHelperTest", "SAID ${vm.bubbles[2].original} -> ${vm.bubbles[2].translated}")
         assertTrue(vm.bubbles[2].translated.contains("vier", ignoreCase = true))
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("hint").fetchSemanticsNodes().isNotEmpty() } // keyboard closed, hints back
         shot("4_after_reply")
         assertEquals("", vm.draft)
     }

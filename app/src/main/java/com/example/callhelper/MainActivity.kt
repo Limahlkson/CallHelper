@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -44,6 +45,7 @@ private fun Screen(vm: CallViewModel) {
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) vm.listen() else vm.status = "Allow the microphone so the app can hear the other person."
     }
+    val focus = LocalFocusManager.current
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -125,7 +127,7 @@ private fun Screen(vm: CallViewModel) {
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DraftField(vm, Modifier.weight(1f))
-            Button(onClick = { vm.say(vm.draft) }, enabled = vm.draft.isNotBlank() && !vm.draft.contains("…") && !vm.busy) { Text("Say") }
+            Button(onClick = { focus.clearFocus(); vm.say(vm.draft) }, enabled = vm.draft.isNotBlank() && !vm.draft.contains("…") && !vm.busy) { Text("Say") }
         }
         Button(
             onClick = { if (vm.listening) vm.stopListening() else mic.launch(Manifest.permission.RECORD_AUDIO) },
