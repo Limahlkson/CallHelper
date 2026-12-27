@@ -18,6 +18,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+      # One key for every build, so a new version installs over the old one. It lives only in this
+      # repository's build cache, never in the code. If GitHub drops the cache (a week unused), a new
+      # key is made and the app has to be uninstalled once.
+      - name: Find signing key
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/signing
+          key: signing-key-v1
+      - name: Make signing key
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/signing
+          keytool -genkeypair -keystore ~/signing/key.p12 -storetype PKCS12 -storepass callhelper -keypass callhelper -alias callhelper -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Call Helper"
+      - name: Keep signing key
+        if: steps.key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/signing
+          key: signing-key-v1
       - name: Build and unit test
         run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: Allow hardware acceleration for the emulator

@@ -2,9 +2,7 @@ package com.example.callhelper
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,7 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     internal val vm: CallViewModel by viewModels()
@@ -42,8 +39,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { Screen(vm) } } }
+        if (savedInstanceState == null) vm.receive(intent)
+        setContent {
+            MaterialTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    if (vm.askSetup) SetupScreen(vm) else if (vm.dialOpen) DialScreen(vm) else Screen(vm)
+                }
+            }
+        }
     }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); vm.receive(intent) }
+    override fun onResume() { super.onResume(); vm.onResume() }
+    override fun onPause() { vm.onPause(); super.onPause() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) vm.onFocus() }
 }
 
 @Composable
@@ -52,6 +61,8 @@ private fun Screen(vm: CallViewModel) {
         if (ok) vm.listen() else vm.status = "Allow the microphone so the app can hear the other person."
     }
     val focus = LocalFocusManager.current
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { while (true) { vm.refreshCall(); delay(700) } }
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -65,14 +76,18 @@ private fun Screen(vm: CallViewModel) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Call Helper", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = { vm.newCall() }) { Text("New call") }
+            if (vm.onCall && ctx.allowed(*PHONE_PERMISSIONS)) Button(
+                onClick = { vm.endCall() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) { Text("End call") }
+            else TextButton(onClick = { vm.openDialler() }) { Text("New call") }
             Box {
                 TextButton(onClick = { menu = true }, Modifier.testTag("menu")) { Text("Menu") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (CallEarService.on) "Calls on this phone: on" else "Use for calls on this phone") },
+                        text = { Text("Setup helper") },
                         onClick = { menu = false; vm.askSetup = true },
                     )
+                    DropdownMenuItem(text = { Text("Clear conversation") }, onClick = { menu = false; vm.newCall() })
                     DropdownMenuItem(
                         text = { Text(if (vm.hasKey) "AI hints: on" else "Add API key") },
                         onClick = { menu = false; vm.clearKeyStatus(); settings = true },
@@ -106,6 +121,7 @@ private fun Screen(vm: CallViewModel) {
         if (vm.info.isNotBlank()) Text(vm.info, style = MaterialTheme.typography.bodyMedium)
         if (vm.status.isNotBlank()) {
             Text(vm.status, Modifier.testTag("status"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            if (!vm.translationReady && !vm.preparing) OutlinedButton(onClick = { vm.retry() }) { Text("Try again") }
         }
 
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = vm.bubbles.isNotEmpty(), verticalArrangement = if (vm.bubbles.isEmpty()) Arrangement.Top else Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
@@ -113,8 +129,8 @@ private fun Screen(vm: CallViewModel) {
             if (vm.partial.isNotBlank()) item { Text("${vm.partial}…", style = MaterialTheme.typography.bodyMedium) }
             if (vm.bubbles.isEmpty()) item {
                 Text(
-                    if (CallEarService.on) "Start the call, turn on speaker, then come back here and tap Listen. Tap a phrase to translate it, and read it aloud if they can't hear the app."
-                    else "To use this during a call on this phone, open Menu and choose Use for calls on this phone. Or make the call on another phone, on speaker, next to this one.",
+                    if (CallEarService.on) "Tap New call to dial or find a business on Google Maps. Then tap a phrase to translate it, and read it aloud if they can't hear the app. If you reach a menu (press 1 for…), use the keypad on the phone's own call screen."
+                    else "To use this during a call on this phone, open Menu and choose Setup helper. Or make the call on another phone, on speaker, next to this one.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -153,7 +169,6 @@ private fun Screen(vm: CallViewModel) {
     }
 
     if (settings) KeyDialog(vm) { settings = false }
-    if (vm.askSetup) CallSetupDialog(vm) { vm.askSetup = false }
 }
 
 /** Text box. When a phrase with a gap arrives, the gap is selected so typing replaces it. */
@@ -171,37 +186,6 @@ private fun DraftField(vm: CallViewModel, modifier: Modifier) {
     OutlinedTextField(
         value, { value = it; vm.draft = it.text }, modifier.focusRequester(focus).testTag("draft"),
         placeholder = { Text("Type in ${vm.mine.name}") }, maxLines = 3,
-    )
-}
-
-@Composable
-private fun CallSetupDialog(vm: CallViewModel, onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(CallEarService.on) { if (CallEarService.on) vm.prepareEar() }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Calls on this phone") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (CallEarService.on) {
-                    Text("Switched on. During a call: turn on speaker, open Call Helper and tap Listen.", Modifier.testTag("earOn"))
-                    if (vm.info.isNotBlank()) Text(vm.info)
-                    if (!vm.ear.isDownloaded(vm.theirs) && vm.info.isBlank())
-                        TextButton(onClick = { scope.launch { vm.prepareEar() } }) { Text("Download ${vm.theirs.name} speech") }
-                } else {
-                    Text("Android only lets an app hear during a call if you switch it on under Accessibility.")
-                    Text("1. Open Accessibility, find Call Helper (often under Downloaded apps) and switch it on.")
-                    OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
-                    Text("2. If it says Restricted setting: open App info, tap the three dots at the top, choose Allow restricted settings, then do step 1 again.")
-                    OutlinedButton(onClick = {
-                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)))
-                    }) { Text("Open App info") }
-                }
-                Text("Tell the other person you are using a translation app. No audio is saved.", style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
 }
 
@@ -236,7 +220,7 @@ private fun KeyDialog(vm: CallViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun LangPicker(label: String, value: Lang, modifier: Modifier, onPick: (Lang) -> Unit) {
+fun LangPicker(label: String, value: Lang, modifier: Modifier, onPick: (Lang) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {

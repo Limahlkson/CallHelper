@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +16,12 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class AppTest {
+    companion object {
+        @JvmStatic @BeforeClass fun skipFirstRunSetup() {
+            InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("settings", 0).edit().putBoolean("setup_done", true).commit()
+        }
+    }
+
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val vm get() = rule.activity.vm
 
@@ -93,11 +100,24 @@ class AppTest {
         assertFalse(vm.hasKey)
     }
 
-    @Test fun callSetupScreen() {
+    @Test fun setupHelperOpensFromMenuAndShowsVivoStep() {
         rule.onNodeWithTag("menu").performClick()
-        rule.onNodeWithText("Use for calls on this phone").performClick()
-        rule.onNodeWithText("Open Accessibility").assertIsDisplayed()
-        shot("7_call_setup")
+        rule.runOnUiThread { vm.isVivo = true }
+        rule.onNodeWithText("Setup helper").performClick()
+        rule.onNodeWithText("iQOO and vivo settings").performScrollTo().performClick()
+        rule.onNodeWithText("Open Autostart").performScrollTo().assertIsDisplayed()
+        shot("7_vivo_step")
+        rule.onNodeWithTag("setupFinish").performClick()
+        rule.onNodeWithTag("listen").assertIsDisplayed()
+    }
+
+    @Test fun diallerKeypad() {
+        rule.onNodeWithText("New call").performClick()
+        "+4930".forEach { rule.onNodeWithTag("key$it").performScrollTo().performClick() }
+        rule.onNodeWithTag("number").assertTextEquals("+4930")
+        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithTag("number").assertTextEquals("+493")
+        shot("9_dialler")
     }
 
     @Test fun listenButtonDoesNotCrash() {

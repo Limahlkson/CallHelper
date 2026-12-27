@@ -1,15 +1,21 @@
 package com.example.callhelper
 
+import android.annotation.SuppressLint
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.telecom.TelecomManager
+import android.telephony.PhoneNumberUtils
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,8 +29,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class CallViewModel(app: Application) : AndroidViewModel(app) {
-    var mine by mutableStateOf(LANGUAGES[0]); private set
-    var theirs by mutableStateOf(LANGUAGES[1]); private set
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun savedLang(key: String, default: Lang) = LANGUAGES.firstOrNull { it.ml == prefs.getString(key, null) } ?: default
+    var mine by mutableStateOf(savedLang("mine", LANGUAGES[0])); private set
+    var theirs by mutableStateOf(savedLang("theirs", LANGUAGES[1])); private set
     var scenarioIndex by mutableStateOf(0); private set
     var customGoal by mutableStateOf("")
     var draft by mutableStateOf("")
@@ -39,7 +47,24 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     /** Microphone level 0..1 while our own recogniser is running. */
     var level by mutableStateOf(0f); private set
     var info by mutableStateOf(""); private set
-    var askSetup by mutableStateOf(false)
+    /** The setup helper is open. It opens by itself the first time. */
+    var askSetup by mutableStateOf(!prefs.getBoolean("setup_done", false))
+    var translationReady by mutableStateOf(false); private set
+    var micTesting by mutableStateOf(false); private set
+    var micHeard by mutableStateOf(false); private set
+    var phonePrepDone by mutableStateOf(prefs.getBoolean("phone_prep_done", false)); private set
+    internal var isVivo = listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("vivo", true) || it.equals("iqoo", true) }
+
+    // Dialler
+    var dialOpen by mutableStateOf(false)
+    var number by mutableStateOf("")
+    var placeName by mutableStateOf("")
+    var mapsQuery by mutableStateOf("")
+    var dialNote by mutableStateOf("")
+    var onCall by mutableStateOf(false); private set
+    private var watchJob: Job? = null
+    private var leftForMapsAt = 0L
+    private var listenOnReturn = false
     internal var lastSilenced = false; private set
     internal var lastPeak = 0; private set
 
@@ -82,9 +107,11 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     fun inCall() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
 
     fun pickScenario(i: Int) { scenarioIndex = i; newCall() }
-    fun pickMine(l: Lang) { if (l == theirs) theirs = mine; mine = l; newCall() }
-    fun pickTheirs(l: Lang) { if (l == mine) mine = theirs; theirs = l; newCall() }
-    fun swapLanguages() { val m = mine; mine = theirs; theirs = m; newCall() }
+    fun pickMine(l: Lang) { if (l == theirs) theirs = mine; mine = l; saveLangs(); newCall() }
+    fun pickTheirs(l: Lang) { if (l == mine) mine = theirs; theirs = l; saveLangs(); newCall() }
+    fun swapLanguages() { val m = mine; mine = theirs; theirs = m; saveLangs(); newCall() }
+    private fun saveLangs() = prefs.edit().putString("mine", mine.ml).putString("theirs", theirs.ml).apply()
+    fun retry() = prepare()
 
     fun newCall() {
         hintJob?.cancel(); stopListening(); tts?.stop()
@@ -96,19 +123,20 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         loadJob?.cancel()
         phrases.clear()
         loadJob = viewModelScope.launch {
-            preparing = true; status = ""
+            preparing = true; translationReady = false; status = ""
             try {
                 val out = scenario.phrases.map { localise(it) }
                 phrases.clear(); phrases.addAll(out)
                 translator.translate("Hello", mine, theirs) // fetch both directions before the call starts
                 translator.translate("Hello", theirs, mine)
+                translationReady = true
                 if (CallEarService.on) prepareEar()
                 preparing = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 preparing = false
-                status = "Could not download the ${mine.name} / ${theirs.name} language packs. Check your internet, then tap New call."
+                status = "Could not download the ${mine.name} / ${theirs.name} language packs. Check your internet, then tap Try again."
             }
         }
     }
@@ -282,6 +310,145 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         }
         ear.muted = true
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "say")
+    }
+
+    // ---- Setup helper ----
+
+    fun finishSetup() { prefs.edit().putBoolean("setup_done", true).apply(); askSetup = false }
+    fun markPhonePrepDone() { prefs.edit().putBoolean("phone_prep_done", true).apply(); phonePrepDone = true }
+    fun hasVoice() = ttsReady && (tts?.isLanguageAvailable(theirs.locale) ?: -2) >= TextToSpeech.LANG_AVAILABLE
+    fun testVoice() { viewModelScope.launch { runCatching { speak(translator.translate("Hello, I would like to book a table.", ENGLISH, theirs)) } } }
+
+    fun testMic() {
+        if (micTesting || listening) return
+        viewModelScope.launch {
+            if (!prepareEar()) return@launch
+            micTesting = true; micHeard = false; ear.muted = false
+            ear.start(object : Ear.Listener {
+                override fun onPartial(text: String) {}
+                override fun onHeard(text: String) {}
+                override fun onLevel(peak: Int, silenced: Boolean) {
+                    viewModelScope.launch { if (micTesting) { level = (peak / 12000f).coerceAtMost(1f); if (peak > 2000) micHeard = true } }
+                }
+                override fun onFailed(reason: String) { viewModelScope.launch { micTesting = false } }
+            })
+            val end = System.currentTimeMillis() + 10_000
+            while (micTesting && !micHeard && System.currentTimeMillis() < end) delay(200)
+            delay(600)
+            ear.stop(); micTesting = false; level = 0f
+        }
+    }
+
+    // ---- Dialler and Google Maps ----
+
+    fun openDialler() { dialNote = ""; dialOpen = true }
+
+    /** A number tapped in another app, or a place shared from Google Maps. It is only filled in, never dialled by itself. */
+    fun receive(intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
+                val n = PhoneNumbers.clean(intent.data?.schemeSpecificPart ?: return)
+                if (n.isBlank()) return
+                number = n; placeName = ""; dialNote = ""; askSetup = false; dialOpen = true
+            }
+            Intent.ACTION_SEND -> {
+                val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
+                if (text.isBlank()) return
+                val n = PhoneNumbers.find(text)
+                number = n.orEmpty(); placeName = PhoneNumbers.nameIn(text).orEmpty()
+                dialNote = if (n == null) "Google Maps did not include the phone number. Hold the number in Maps to copy it, then tap Paste." else ""
+                askSetup = false; dialOpen = true
+            }
+        }
+    }
+
+    fun openMaps(ctx: Context) {
+        val q = Uri.encode(mapsQuery.trim().ifBlank { scenario.mapsSearch.takeIf { scenario.title != "Custom" } ?: "" })
+        val ok = ctx.openFirst(
+            Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")).setPackage("com.google.android.apps.maps"),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$q")),
+        )
+        if (!ok) { dialNote = "Google Maps could not be opened."; return }
+        leftForMapsAt = System.currentTimeMillis()
+        watchForCall(placedHere = false) // if they call straight from Maps, still come back to help
+    }
+
+    /** Called when our window has focus again (Android only lets us see the clipboard then). */
+    fun onFocus() {
+        if (leftForMapsAt == 0L) return
+        val since = leftForMapsAt; leftForMapsAt = 0L
+        val cb = getApplication<Application>().getSystemService(ClipboardManager::class.java)
+        if ((cb.primaryClipDescription?.timestamp ?: 0L) >= since) clipboardNumber()?.let {
+            number = it; placeName = ""; dialNote = "Filled in the number you copied."; dialOpen = true
+        }
+    }
+
+    private fun clipboardNumber(): String? {
+        val cb = getApplication<Application>().getSystemService(ClipboardManager::class.java)
+        return cb.primaryClip?.getItemAt(0)?.coerceToText(getApplication())?.toString()?.let { PhoneNumbers.find(it) }
+    }
+
+    fun pasteNumber() {
+        val n = clipboardNumber()
+        if (n != null) { number = n; dialNote = "" } else dialNote = "No phone number copied."
+    }
+
+    @SuppressLint("MissingPermission") // the button asks for it first
+    fun placeCall() {
+        val app = getApplication<Application>()
+        val telecom = app.getSystemService(TelecomManager::class.java)
+        val uri = Uri.fromParts("tel", PhoneNumbers.clean(number), null)
+        @Suppress("DEPRECATION")
+        val emergency = runCatching { PhoneNumberUtils.isEmergencyNumber(number) }.getOrDefault(false) || number in setOf("110", "112", "911", "999")
+        if (emergency) { // must go through the phone's own app, with nothing in the way
+            app.openFirst(Intent(Intent.ACTION_DIAL, uri).setPackage(telecom.defaultDialerPackage), Intent(Intent.ACTION_DIAL, uri))
+            return
+        }
+        newCall()
+        try {
+            telecom.placeCall(uri, Bundle().apply { putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, true) })
+        } catch (e: SecurityException) { dialNote = "Allow Phone so the app can dial."; return }
+        dialOpen = false
+        watchForCall(placedHere = true)
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun speakerOn() = audio.isSpeakerphoneOn
+
+    /** Once the call is up and on speaker, bring Call Helper back over the call screen and start listening. */
+    private fun watchForCall(placedHere: Boolean) {
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            val giveUp = System.currentTimeMillis() + if (placedHere) 60_000 else 600_000
+            while (!inCall()) { if (System.currentTimeMillis() > giveUp) return@launch; delay(400) }
+            leftForMapsAt = 0L
+            val since = System.currentTimeMillis()
+            while (inCall() && !speakerOn() && !(placedHere && System.currentTimeMillis() - since > 5000)) delay(400)
+            delay(1200) // let the phone's own call screen open first
+            if (!inCall()) return@launch
+            if (!placedHere) { newCall(); dialOpen = false }
+            listenOnReturn = CallEarService.on
+            if (resumed) resumeListening() else CallEarService.bringAppToFront()
+        }
+    }
+
+    private var resumed = false
+    fun onResume() { resumed = true; CallEarService.returnWhenOn = false; refreshCall(); resumeListening() }
+    fun onPause() { resumed = false }
+    private fun resumeListening() { if (listenOnReturn && inCall()) { listenOnReturn = false; askSetup = false; listen() } }
+
+    /** Polled while the app is on screen. */
+    fun refreshCall() {
+        val now = inCall()
+        if (onCall && !now && listening) { stopListening(); status = "" }
+        onCall = now
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    fun endCall() {
+        val ok = Build.VERSION.SDK_INT >= 28 && runCatching { getApplication<Application>().getSystemService(TelecomManager::class.java).endCall() }.getOrDefault(false)
+        if (!ok) status = "Could not hang up from here. Use the phone's own call screen."
     }
 
     fun saveKey(key: String) {

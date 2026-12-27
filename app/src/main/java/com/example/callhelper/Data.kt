@@ -22,7 +22,8 @@ val ENGLISH = LANGUAGES[0]
 /** A phrase with [fill] = true has a gap: tapping it opens it in the text box instead of saying it. */
 data class Phrase(val text: String, val fill: Boolean = false)
 
-data class Scenario(val title: String, val goal: String, val phrases: List<Phrase>)
+/** [mapsSearch] is what Google Maps looks for when the user types nothing. */
+data class Scenario(val title: String, val goal: String, val mapsSearch: String, val phrases: List<Phrase>)
 
 private fun say(t: String) = Phrase(t)
 private fun fill(t: String) = Phrase(t, fill = true)
@@ -32,7 +33,7 @@ val INTRO = say("Hello, I am using a translation app for this call. Is that okay
 /** Phrases are written in English and translated on the phone into the user's language. */
 val SCENARIOS = listOf(
     Scenario(
-        "Book a table", "Book a table at a restaurant",
+        "Book a table", "Book a table at a restaurant", "Restaurant",
         listOf(
             INTRO,
             say("Hello, I would like to book a table."),
@@ -45,7 +46,7 @@ val SCENARIOS = listOf(
         ),
     ),
     Scenario(
-        "Doctor", "Book a doctor's appointment",
+        "Doctor", "Book a doctor's appointment", "Doctor",
         listOf(
             INTRO,
             say("Hello, I would like to make an appointment with the doctor."),
@@ -59,7 +60,7 @@ val SCENARIOS = listOf(
         ),
     ),
     Scenario(
-        "Enquiry", "Ask for information",
+        "Enquiry", "Ask for information", "Shop",
         listOf(
             INTRO,
             say("Hello, I have a question, please."),
@@ -71,7 +72,7 @@ val SCENARIOS = listOf(
         ),
     ),
     Scenario(
-        "Custom", "Custom request",
+        "Custom", "Custom request", "Business name",
         listOf(
             INTRO,
             say("Hello, I am calling with a request."),

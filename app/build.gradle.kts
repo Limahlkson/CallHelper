@@ -12,10 +12,18 @@ android {
         applicationId = "com.example.callhelper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+
+    // One fixed key (see .github/workflows/build.yml), so a new version installs over the old one.
+    File(System.getProperty("user.home"), "signing/key.p12").takeIf { it.exists() }?.let { key ->
+        signingConfigs.getByName("debug") {
+            storeFile = key; storeType = "PKCS12"
+            storePassword = "callhelper"; keyPassword = "callhelper"; keyAlias = "callhelper"
+        }
     }
 
     packaging { jniLibs { useLegacyPackaging = true } } // compressed: much smaller download
