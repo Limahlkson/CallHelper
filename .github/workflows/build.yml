@@ -40,11 +40,12 @@ jobs:
           key: signing-key-v1
       - name: Build and unit test
         run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
-      - name: Hand over the APK before the long tests
-        uses: actions/upload-artifact@v4
-        with:
-          name: apk-before-tests
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Hand over the APK before the long tests ("preview" branch)
+        run: |
+          mkdir /tmp/pre && cp app/build/outputs/apk/debug/app-debug.apk /tmp/pre/CallHelper.apk
+          cd /tmp/pre && git init -q -b preview && git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Untested build ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" preview
       - name: Screen reading tools for the test
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr imagemagick >/dev/null
       - name: Allow hardware acceleration for the emulator
