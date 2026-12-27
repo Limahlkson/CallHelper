@@ -24,8 +24,8 @@ def ocr(png="/tmp/o.png"):
     if png == "/tmp/o.png": open(png, "wb").write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
     out = []
     # second pass picks out white text on coloured buttons and turns it black
-    for mode in (["-threshold", "50%"], ["-threshold", "85%", "-negate", "-fill", "white", "-draw", "color 5,1200 floodfill"]):
-        subprocess.run(["convert", png, "-colorspace", "Gray", *mode, "/tmp/o2.png"])
+    for mode in ([], ["-threshold", "85%", "-negate", "-fill", "white", "-draw", "color 5,1200 floodfill"]):
+        subprocess.run(["convert", png, "-alpha", "off", "-colorspace", "Gray", *mode, "/tmp/o2.png"])
         lines = {}
         for r in subprocess.run(["tesseract", "/tmp/o2.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout.splitlines()[1:]:
             c = r.split("\t")
