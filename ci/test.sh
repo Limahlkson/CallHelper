@@ -11,6 +11,7 @@ adb logcat -c
 adb install app/build/outputs/apk/debug/app-debug.apk || exit 1
 python3 ci/flow.py 2>&1 | tee out/flow.txt; FLOW=${PIPESTATUS[0]}
 adb shell settings delete secure enabled_accessibility_services
+adb shell appops set $PKG ACCESS_RESTRICTED_SETTINGS allow
 adb emu gsm cancel 5551234; adb shell input keyevent KEYCODE_ENDCALL; adb shell input keyevent KEYCODE_WAKEUP
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1

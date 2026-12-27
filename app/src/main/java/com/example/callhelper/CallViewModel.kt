@@ -52,6 +52,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     var translationReady by mutableStateOf(false); private set
     var micTesting by mutableStateOf(false); private set
     var micHeard by mutableStateOf(false); private set
+    var triedAccessibility by mutableStateOf(false)
     var phonePrepDone by mutableStateOf(prefs.getBoolean("phone_prep_done", false)); private set
     internal var isVivo = listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("vivo", true) || it.equals("iqoo", true) }
 

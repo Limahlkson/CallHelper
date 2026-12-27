@@ -2,7 +2,6 @@ package com.example.callhelper
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -11,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
-import android.os.Process
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,19 +53,6 @@ private fun Context.openAccessibility() {
     )
 }
 
-/** Android 13+ blocks Accessibility for apps installed from a file until the user allows it in App info. */
-enum class Restricted { NO, NOT_TRIED, TRIED }
-
-fun Context.restrictedSetting(): Restricted {
-    if (Build.VERSION.SDK_INT < 33) return Restricted.NO
-    val ops = getSystemService(AppOpsManager::class.java)
-    return when (runCatching { ops.unsafeCheckOpNoThrow("android:access_restricted_settings", Process.myUid(), packageName) }.getOrNull()) {
-        AppOpsManager.MODE_ERRORED -> Restricted.NOT_TRIED
-        AppOpsManager.MODE_IGNORED -> Restricted.TRIED
-        else -> Restricted.NO
-    }
-}
-
 private class Step(val title: String, val done: Boolean, val optional: Boolean = false, val body: @Composable () -> Unit)
 
 @SuppressLint("BatteryLife") // not a Play Store app
@@ -86,7 +71,7 @@ fun SetupScreen(vm: CallViewModel) {
     var opened by remember { mutableStateOf<String?>(null) }
     BackHandler { vm.finishSetup() }
 
-    val steps = remember(tick, denied, vm.mine, vm.theirs, vm.preparing, vm.info, vm.micTesting, vm.micHeard, vm.level, vm.phonePrepDone, CallEarService.on) {
+    val steps = remember(tick, denied, vm.mine, vm.theirs, vm.preparing, vm.info, vm.micTesting, vm.micHeard, vm.level, vm.phonePrepDone, vm.triedAccessibility, CallEarService.on) {
         val speech = vm.ear.isDownloaded(vm.theirs)
         val battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
         listOfNotNull(
@@ -119,23 +104,19 @@ fun SetupScreen(vm: CallViewModel) {
             },
             Step("Hear calls on this phone", CallEarService.on) {
                 if (CallEarService.on) Text("Switched on. If it ever turns itself off, come back here.")
-                else when (ctx.restrictedSetting()) {
-                    Restricted.NOT_TRIED -> {
-                        Text("Android blocks this at first, because the app did not come from the Play Store. Two parts:")
-                        Text("Part 1: open Accessibility, tap Call Helper and try to switch it on. Android will refuse. That is expected. Then come back here.")
-                        Button(onClick = { ctx.openAccessibility() }) { Text("Open Accessibility") }
-                    }
-                    Restricted.TRIED -> {
-                        Text("Part 2: open App info, tap the three dots at the top right and choose Allow restricted settings. Then come back here.")
-                        Button(onClick = { ctx.openFirst(ctx.appInfo()) }) { Text("Open App info") }
-                        TextButton(onClick = { ctx.openAccessibility() }) { Text("Open Accessibility") }
-                    }
-                    Restricted.NO -> {
-                        Text("Open Accessibility, tap Call Helper (it may be under Downloaded apps) and switch it on. You will come straight back here.")
-                        Text("Do this before a call. Newer Android versions refuse it during one.")
-                        Button(onClick = { ctx.openAccessibility() }) { Text("Open Accessibility") }
-                        TextButton(onClick = { ctx.openFirst(ctx.appInfo()) }) { Text("It says restricted: open App info") }
-                    }
+                else if (!vm.triedAccessibility || Build.VERSION.SDK_INT < 33) {
+                    Text("Open Accessibility, tap Call Helper (it may be under Downloaded apps) and switch it on. You will come straight back here.")
+                    if (Build.VERSION.SDK_INT >= 33) Text("If Android says Restricted setting, that is expected. Come back here and the next part appears.")
+                    Text("Do this before a call. Newer Android versions refuse it during one.")
+                    Button(onClick = { ctx.openAccessibility(); vm.triedAccessibility = true }) { Text("Open Accessibility") }
+                } else {
+                    // Android does not tell an app that it is restricted, so offer the way out whenever it is still off.
+                    Text("Still off. If Android said Restricted setting, unblock it first:")
+                    Text("1. Open App info, tap the three dots at the top right and choose Allow restricted settings.")
+                    Button(onClick = { ctx.openFirst(ctx.appInfo()) }) { Text("Open App info") }
+                    Text("2. Open Accessibility again, tap Call Helper and switch it on.")
+                    Button(onClick = { ctx.openAccessibility() }) { Text("Open Accessibility") }
+                    Text("No three dots? They only appear after Android has refused once in step 2.", style = MaterialTheme.typography.bodySmall)
                 }
             },
             Step("${vm.theirs.name} voice", vm.hasVoice(), optional = true) {
