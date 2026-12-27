@@ -28,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class CallViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -40,10 +42,35 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     var status by mutableStateOf("")
     var preparing by mutableStateOf(false); private set
     var listening by mutableStateOf(false); private set
-    /** The user is speaking their own language to be translated. */
-    var talking by mutableStateOf(false); private set
-    private var talkJob: Job? = null
-    private var talkRecognizer: SpeechRecognizer? = null
+    // Who does the talking, and what the AI may say
+    var mode by mutableStateOf(runCatching { Mode.valueOf(prefs.getString("mode", null)!!) }.getOrDefault(Mode.TALK)); private set
+    var details by mutableStateOf(Details(name = prefs.getString("my_name", "")!!, phone = prefs.getString("my_phone", "")!!)); private set
+    var detailsOpen by mutableStateOf(false)
+    var aiThinking by mutableStateOf(false); private set
+    /** The AI needs something from the user. */
+    var aiAsk by mutableStateOf(""); private set
+    var aiDone by mutableStateOf(false); private set
+    private var aiJob: Job? = null
+    private var aiOpened = false
+    private val aiNotes = mutableListOf<String>()
+
+    // Telling the two speakers apart
+    internal val who = Who(prefs.getString("voice", null)?.split(",")?.mapNotNull { it.toDoubleOrNull() }?.toDoubleArray()?.takeIf { it.size > 50 })
+    var knowsMyVoice by mutableStateOf(who.me != null); private set
+    /** What the "wrong person" button offers, or blank. */
+    var swapTo by mutableStateOf(""); private set
+    private val turnLock = Mutex()
+    private var lastTurn: Turn? = null
+    private var lastLine: Bubble? = null
+    private var lastWasMe: Boolean? = null
+    /** The next thing heard is most likely the person who picked up. */
+    internal var expectGreeting = false
+
+    // Voice training
+    var trainingOpen by mutableStateOf(false)
+    var trainLines by mutableStateOf(listOf<String>()); private set
+    var trainStep by mutableStateOf(-1); private set
+    var trainNote by mutableStateOf(""); private set
 
     /** Show translations spelled the way they sound. */
     var sounds by mutableStateOf(prefs.getBoolean("sounds", true)); private set
@@ -99,6 +126,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     val bubbles = mutableStateListOf<Bubble>()
     val hints = mutableStateListOf<Phrase>()
+    /** Hint -> the same in their language, so it can be read out without tapping. */
+    val hintSays = mutableStateMapOf<String, String>()
     val phrases = mutableStateListOf<Phrase>()
 
     val scenario get() = SCENARIOS[scenarioIndex]
@@ -144,7 +173,9 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     fun retry() = prepare()
 
     fun newCall() {
-        hintJob?.cancel(); stopListening(); stopTalking(); tts?.stop()
+        hintJob?.cancel(); aiJob?.cancel(); stopListening(); tts?.stop()
+        aiThinking = false; aiAsk = ""; aiDone = false; aiOpened = false; aiNotes.clear()
+        who.newCall(); lastTurn = null; lastLine = null; lastWasMe = null; swapTo = ""; expectGreeting = false; hintSays.clear()
         bubbles.clear(); hints.clear(); usedEnglish.clear(); draft = ""; lastSaid = null
         talkId = 0L; talkName = ""; talkNumber = ""
         prepare()
@@ -156,13 +187,13 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         loadJob = viewModelScope.launch {
             preparing = true; translationReady = false; status = ""
             try {
-                val out = scenario.phrases.map { localise(it) }
+                val out = scenario.phrases.map { localise(details.fill(it), it.text) }
                 phrases.clear(); phrases.addAll(out)
                 translator.translate("Hello", mine, theirs) // fetch both directions before the call starts
                 translator.translate("Hello", theirs, mine)
                 translationReady = true
                 refreshPacks()
-                if (CallEarService.on) { if (ear.hasModel(mine)) prepareEar(mine); if (ear.hasModel(theirs)) prepareEar(theirs) }
+                if (CallEarService.on) { if (ear.hasModel(mine)) prepareEar(mine); if (ear.hasModel(theirs)) prepareEar(theirs); if (who.me != null) runCatching { ear.prepareVoices() } }
                 preparing = false
             } catch (e: CancellationException) {
                 throw e
@@ -221,22 +252,23 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun localise(p: Phrase): Phrase {
+    private suspend fun localise(p: Phrase, original: String = p.text): Phrase {
         val t = translator.translate(p.text, ENGLISH, mine)
-        englishOf[t] = p.text
+        englishOf[t] = original
         return p.copy(text = t)
     }
 
     /** Phrases with a gap go to the text box to be completed; the rest are said straight away. */
     fun tap(p: Phrase) {
-        if (!p.fill && !p.text.contains("…")) { say(p.text); return }
+        if (!p.fill && !p.text.contains("…")) { viewModelScope.launch { sayNow(p.text) }; return }
         englishOf[p.text]?.let { usedEnglish.add(it) }
         draft = p.text
     }
 
-    /** Say something written in MY language: translate it, show it, speak it to the other person. */
+    /** The text box: said in their language, or in AI mode a private word to the AI. */
     fun say(text: String) {
-        viewModelScope.launch { sayNow(text) }
+        if (mode == Mode.AI && hasKey && text.isNotBlank()) { draft = ""; tellAi(text.trim()) }
+        else viewModelScope.launch { sayNow(text) }
     }
 
     private suspend fun sayNow(text: String) {
@@ -247,15 +279,22 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         busy = true; status = ""
         try {
             val out = translator.translate(clean, mine, theirs)
-            addLine(Bubble(true, clean, out, theirs.name))
-            draft = ""; lastSaid = out; lastSaidAt = System.currentTimeMillis()
-            speak(out)
+            aiAsk = ""
+            sayLine(out, clean, ai = false)
+            draft = ""
             refreshHints(heard = null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             status = "Could not translate that. Check your internet if this is the first use."
         } finally { busy = false }
+    }
+
+    /** Shows a line of ours and, unless the user reads it out, says it. */
+    private fun sayLine(inTheirs: String, inMine: String, ai: Boolean) {
+        addLine(Bubble(true, inMine, inTheirs, theirs.name, ai))
+        lastSaid = inTheirs; lastSaidAt = System.currentTimeMillis(); lastWasMe = true
+        if (mode != Mode.GUIDE) speak(inTheirs)
     }
 
     /** Shows a line and saves the talk so far, so nothing is lost if the app closes mid-call. */
@@ -285,19 +324,87 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     fun repeatAloud(b: Bubble) { if (b.mine) speak(b.translated) }
 
+    /** Listens to both people until stopped, and works out who is speaking. */
     fun listen() {
-        val ctx = getApplication<Application>()
         val call = inCall()
         if (call && !CallEarService.on) { askSetup = true; return }
-        // Google's recogniser is muted during calls, and missing on some phones: use our own instead.
-        if (call || !SpeechRecognizer.isRecognitionAvailable(ctx)) { listenWithEar(call); return }
-        tts?.stop(); stopTalking()
-        recognizer?.destroy()
+        earJob?.cancel(); recognizer?.destroy(); recognizer = null
         status = ""; partial = ""; listening = true
+        if (!ear.hasModel(mine) || !ear.hasModel(theirs)) { listenOnce(call); return }
+        earJob = viewModelScope.launch {
+            if (!prepareEar(mine) || !prepareEar(theirs)) { listening = false; return@launch }
+            if (who.me != null) runCatching { ear.prepareVoices() }
+            var quietSince = System.currentTimeMillis()
+            if (tts?.isSpeaking != true) ear.muted = false
+            ear.start(mine, theirs, object : Ear.Listener {
+                private fun ui(block: () -> Unit) { viewModelScope.launch(Dispatchers.Main) { if (listening) block() } }
+                override fun onPartial(text: String) = ui { partial = if (text.isBlank()) "" else "Hearing" }
+                override fun onTurn(turn: Turn) = ui { partial = ""; this@CallViewModel.onTurn(turn) }
+                override fun onLevel(peak: Int, silenced: Boolean) = ui {
+                    lastPeak = peak; lastSilenced = silenced
+                    level = (peak / 12000f).coerceAtMost(1f)
+                    val now = System.currentTimeMillis()
+                    if (peak > 150 && !silenced) { quietSince = now; if (status == QUIET) status = "" }
+                    else if (now - quietSince > 6000 && !ear.muted) status = QUIET
+                }
+                override fun onFailed(reason: String) = ui { listening = false; status = "Listening stopped: $reason." }
+            })
+            info = if (call) "Listening to the call. Keep speaker on and this app open." else ""
+        }
+    }
+
+    /** For languages without offline speech: the phone's recogniser takes one sentence of theirs. Not possible during calls. */
+    private fun listenOnce(call: Boolean) {
+        val missing = if (!ear.hasModel(theirs)) theirs else mine
+        if (call || !SpeechRecognizer.isRecognitionAvailable(getApplication())) {
+            listening = false
+            status = "${missing.name} speech can't be recognised during calls. Type instead, or ask if they speak English."
+            return
+        }
+        tts?.stop()
         recognizer = phoneRecogniser(theirs) { heard ->
             listening = false; partial = ""
-            if (heard.isNullOrBlank()) { if (status.isBlank()) status = "Didn't catch that. Tap Listen again." } else onHeard(heard)
+            if (heard.isNullOrBlank()) { if (status.isBlank()) status = "Didn't catch that. Tap Start again." } else onHeard(heard)
         }
+    }
+
+    internal fun onTurn(t: Turn) { viewModelScope.launch { turnLock.withLock { handleTurn(t) } } }
+
+    private suspend fun handleTurn(t: Turn) {
+        // The app's own voice, or the user reading out what the app suggested
+        if (System.currentTimeMillis() - lastSaidAt < 25_000 && isOwnVoice(t.theirs.text, lastSaid)) return
+        if (mode == Mode.GUIDE && (hintSays.values.any { isOwnVoice(t.theirs.text, it) } || (who.voice(t) > 0.1 && who.language(t) < -0.1))) return
+        val theirsEnglish = if (t.theirs.text.isBlank()) "" else runCatching { translator.translate(t.theirs.text, theirs, ENGLISH) }.getOrDefault("")
+        val score = who.score(t, Who.clue(t, theirsEnglish, expectGreeting, lastWasMe, phrases.map { it.text }))
+        expectGreeting = false
+        who.learnThem(t, score)
+        apply(t, score > 0)
+    }
+
+    private suspend fun apply(t: Turn, isMe: Boolean) {
+        val before = bubbles.size
+        if (isMe) {
+            val text = tidy(t.mine.text)
+            if (text.isBlank()) return
+            if (mode == Mode.AI && hasKey) tellAi(text) else sayNow(text)
+        } else {
+            if (t.theirs.text.isBlank()) return
+            theySaid(t.theirs.text)
+        }
+        lastTurn = t; lastWasMe = isMe
+        lastLine = if (bubbles.size > before) bubbles[before] else null
+        swapTo = if (isMe) "That was them, not me" else "That was me, not them"
+    }
+
+    /** The app mixed the two people up: take the line back and treat it as the other one's. */
+    fun swapSpeaker() {
+        val t = lastTurn ?: return
+        val wasMe = swapTo.startsWith("That was them")
+        tts?.stop(); aiJob?.cancel(); aiThinking = false
+        lastLine?.let { bubbles.remove(it) }
+        if (wasMe && aiNotes.isNotEmpty()) aiNotes.removeAt(aiNotes.lastIndex)
+        swapTo = ""
+        viewModelScope.launch { turnLock.withLock { apply(t, !wasMe) } }
     }
 
     /** The phone's own recogniser: one sentence, best quality, but Android mutes it during calls. */
@@ -330,115 +437,132 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         return r
     }
 
-    /** Talk mode: the user speaks, the app says it in the other language, then listens to them again. */
-    fun talk() {
-        val call = inCall()
-        if (call && !CallEarService.on) { askSetup = true; return }
-        tts?.stop(); stopListening(); talkJob?.cancel()
-        status = ""; partial = ""; talking = true
-        if (call || !SpeechRecognizer.isRecognitionAvailable(getApplication())) {
-            talkJob = viewModelScope.launch { talkWithEar(call) }
-        } else {
-            talkRecognizer?.destroy()
-            talkRecognizer = phoneRecogniser(mine) { said -> talkJob = viewModelScope.launch { finishTalk(said.orEmpty(), call = false) } }
-        }
-    }
-
-    /** The user tapped Done: use what was said so far. */
-    fun doneTalking() { if (talkRecognizer != null) talkRecognizer?.stopListening() else talking = false }
-
-    private fun stopTalking() {
-        if (!talking) return
-        talking = false; talkJob?.cancel(); talkRecognizer?.destroy(); talkRecognizer = null; ear.stop(); partial = ""; level = 0f
-    }
-
-    private suspend fun talkWithEar(call: Boolean) {
-        if (!prepareEar(mine)) { talking = false; return }
-        val said = StringBuilder(); var open = ""
-        val began = System.currentTimeMillis(); var last = began
-        ear.muted = false
-        ear.start(object : Ear.Listener {
-            private fun ui(block: () -> Unit) { viewModelScope.launch(Dispatchers.Main) { block() } }
-            override fun onPartial(text: String) = ui { open = text; if (text.isNotBlank()) last = System.currentTimeMillis(); if (talking) partial = "$said $text".trim() }
-            override fun onHeard(text: String) = ui { said.append(' ').append(text); open = ""; last = System.currentTimeMillis() }
-            override fun onLevel(peak: Int, silenced: Boolean) = ui { lastPeak = peak; lastSilenced = silenced; if (talking) level = (peak / 12000f).coerceAtMost(1f) }
-            override fun onFailed(reason: String) = ui { status = "Could not listen: $reason."; talking = false }
-        })
-        // A sentence is over after a short pause; give up if nothing is said at all.
-        while (talking) {
-            delay(150)
-            val now = System.currentTimeMillis()
-            if (said.isNotBlank() && open.isBlank() && now - last > 1300) break
-            if (said.isBlank() && open.isBlank() && now - began > 12_000) break
-        }
-        ear.stop(); delay(200) // the last words arrive just after stopping
-        finishTalk(said.toString(), call)
-    }
-
-    private suspend fun finishTalk(raw: String, call: Boolean) {
-        talkRecognizer?.destroy(); talkRecognizer = null
-        talking = false; partial = ""; level = 0f
-        val text = tidy(raw)
-        if (text.isBlank()) { if (status.isBlank()) status = "Didn't catch that. Tap Talk again." }
-        else sayNow(text)
-        if (call) { if (inCall()) listenWithEar(call = true, afterTalk = true) }
-        else if (text.isNotBlank()) {
-            delay(400); while (tts?.isSpeaking == true) delay(200) // let the app finish speaking first
-            if (!talking && !listening) listen()
-        }
-    }
-
     private fun tidy(raw: String): String {
         val t = raw.trim().replace(Regex("\\s+"), " ")
         return (if (mine == ENGLISH) t.replace(Regex("\\bi\\b"), "I") else t).replaceFirstChar { it.uppercase() }
     }
 
-    private fun listenWithEar(call: Boolean, afterTalk: Boolean = false) {
-        earJob?.cancel()
-        stopTalking()
-        if (!afterTalk) { tts?.stop(); status = "" } // after Talk the app is still speaking: let it finish
-        partial = ""; listening = true
-        earJob = viewModelScope.launch {
-            if (!prepareEar()) { listening = false; return@launch }
-            var quietSince = System.currentTimeMillis()
-            if (!afterTalk || tts?.isSpeaking != true) ear.muted = false
-            ear.start(object : Ear.Listener {
-                private fun ui(block: () -> Unit) { viewModelScope.launch(Dispatchers.Main) { if (listening) block() } }
-                override fun onPartial(text: String) = ui { partial = text }
-                override fun onHeard(text: String) = ui {
-                    partial = ""
-                    val own = System.currentTimeMillis() - lastSaidAt < 25_000 && isOwnVoice(text, lastSaid)
-                    if (!own) this@CallViewModel.onHeard(text)
-                }
-                override fun onLevel(peak: Int, silenced: Boolean) = ui {
-                    lastPeak = peak; lastSilenced = silenced
-                    level = (peak / 12000f).coerceAtMost(1f)
-                    val now = System.currentTimeMillis()
-                    if (peak > 150 && !silenced) { quietSince = now; if (status == QUIET) status = "" }
-                    else if (now - quietSince > 6000 && !ear.muted) status = QUIET
-                }
-                override fun onFailed(reason: String) = ui { listening = false; status = "Listening stopped: $reason." }
-            })
-            if (call) info = "Listening to the call. Keep speaker on and this app open."
-        }
-    }
-
     fun stopListening() {
-        recognizer?.stopListening()
+        recognizer?.destroy(); recognizer = null
         earJob?.cancel(); ear.stop()
         listening = false; partial = ""; level = 0f; info = ""
     }
 
     /** The other person said [heard] in THEIR language. */
-    internal fun onHeard(heard: String) {
-        viewModelScope.launch {
+    internal fun onHeard(heard: String) { viewModelScope.launch { theySaid(heard) } }
+
+    private suspend fun theySaid(heard: String) {
+        try {
+            val inMine = translator.translate(heard, theirs, mine)
+            addLine(Bubble(false, heard, inMine, theirs.name))
+            if (mode == Mode.AI) aiTurn(heard) else refreshHints(heard)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) { status = "Could not translate what they said." }
+    }
+
+    // ---- The AI talks ----
+
+    fun chooseMode(m: Mode) {
+        if (m == mode) return
+        mode = m; prefs.edit().putString("mode", m.name).apply()
+        aiJob?.cancel(); aiThinking = false; aiAsk = ""; tts?.stop()
+        val last = bubbles.lastOrNull()
+        if (last != null && !last.mine) { if (m == Mode.AI) aiTurn(last.original) else refreshHints(last.original) }
+        else if (last != null && m == Mode.GUIDE) refreshHints(null)
+    }
+
+    fun saveDetails(d: Details) {
+        details = d; prefs.edit().putString("my_name", d.name).putString("my_phone", d.phone).apply()
+        detailsOpen = false
+        if (bubbles.isEmpty()) prepare() // fills the gaps in the phrases
+    }
+
+    private fun goal() = if (scenario.title == "Custom") customGoal.ifBlank { scenario.goal } else scenario.goal
+
+    /** A private word from the user to the AI, for example the answer to its question. */
+    private fun tellAi(text: String) {
+        aiNotes += (if (aiAsk.isBlank()) "" else "You asked: $aiAsk They answered: ") + text
+        aiAsk = ""; info = "Told the AI: $text"
+        aiTurn(null)
+    }
+
+    private fun aiTurn(heard: String?) {
+        aiJob?.cancel(); hintJob?.cancel()
+        aiJob = viewModelScope.launch {
+            aiThinking = true
             try {
-                val inMine = translator.translate(heard, theirs, mine)
-                addLine(Bubble(false, heard, inMine, theirs.name))
-                refreshHints(heard)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) { status = "Could not translate what they said." }
+                hints.clear()
+                val key = keys.load()
+                val fixed = key.isBlank() || scenario.title == "Book a table" || scenario.title == "Doctor"
+                if (!aiOpened && fixed) { // introduces itself at once, always in the same words
+                    aiOpened = true
+                    sayEnglish(Assistant.opening(details, scenario, customGoal))
+                    return@launch
+                }
+                if (key.isNotBlank()) try {
+                    val step = Assistant.next(key, details, goal(), mine, theirs, bubbles.toList(), aiNotes.toList())
+                    val intro = if (aiOpened) "" else Assistant.introduction(details)
+                    aiOpened = true
+                    if (step.say.isNotBlank() || intro.isNotBlank()) {
+                        val a = if (intro.isBlank()) "" else translator.translate(intro, ENGLISH, theirs) + " "
+                        val b = if (intro.isBlank()) "" else translator.translate(intro, ENGLISH, mine) + " "
+                        sayLine(a + step.say, b + step.meaning, ai = true)
+                    }
+                    aiAsk = step.ask; aiDone = step.done
+                    return@launch
+                } catch (e: Hints.HintError) { status = "The AI is not available: ${e.message}. Using built-in answers." }
+                val english = heard?.let { translator.translate(it, theirs, ENGLISH) }.orEmpty()
+                val reply = Assistant.builtInReply(english, details)
+                if (reply != null) sayEnglish(reply.text)
+                else { aiAsk = "I don't know what to answer. Tap an answer, or just say it."; refreshHints(heard) }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { status = "The AI could not answer. Tap an answer, or just say it."; refreshHints(heard)
+            } finally { aiThinking = false }
+        }
+    }
+
+    private suspend fun sayEnglish(text: String) = sayLine(translator.translate(text, ENGLISH, theirs), translator.translate(text, ENGLISH, mine), ai = true)
+
+    // ---- Voice training ----
+
+    fun openTraining() { stopListening(); trainStep = -1; trainNote = ""; trainingOpen = true }
+    fun closeTraining() { trainingOpen = false; if (trainStep in trainLines.indices) ear.stop(); trainStep = -1; level = 0f; info = "" }
+    fun forgetVoice() { who.me = null; knowsMyVoice = false; prefs.edit().remove("voice").apply() }
+
+    fun startTraining() {
+        viewModelScope.launch {
+            trainNote = ""
+            if (!prepareEar(mine)) { trainNote = status; return@launch }
+            try { info = "Downloading the voice matcher (13 MB)…"; ear.prepareVoices { p -> viewModelScope.launch { info = if (p < 100) "Downloading the voice matcher: $p%" else "" } }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { info = ""; trainNote = "Could not download it. Check your internet and try again."; return@launch }
+            info = ""
+            trainLines = TRAINING.map { runCatching { translator.translate(it, ENGLISH, mine) }.getOrDefault(it) }
+            trainStep = 0; ear.muted = false
+            ear.start(mine, null, object : Ear.Listener {
+                override fun onTurn(turn: Turn) { viewModelScope.launch { trainTurn(turn) } }
+                override fun onLevel(peak: Int, silenced: Boolean) { viewModelScope.launch { if (trainingOpen) level = (peak / 12000f).coerceAtMost(1f) } }
+                override fun onFailed(reason: String) { viewModelScope.launch { trainNote = "The microphone did not work: $reason."; trainStep = -1 } }
+            })
+        }
+    }
+
+    private var trainSum: DoubleArray? = null
+    internal fun trainTurn(t: Turn) {
+        val line = trainLines.getOrNull(trainStep) ?: return
+        fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotBlank() }
+        val said = words(t.mine.text).toSet(); val want = words(line)
+        val v = t.voice
+        if (v == null || t.frames < 100 || want.count { it in said } < want.size * 0.5) { trainNote = "Not quite. Please read the whole sentence once more."; return }
+        trainSum = Who.sum(if (trainStep == 0) null else trainSum, Who.unit(v)); trainNote = ""
+        trainStep++
+        if (trainStep == trainLines.size) {
+            val me = Who.unit(trainSum!!)
+            who.me = me; knowsMyVoice = true
+            prefs.edit().putString("voice", me.joinToString(",") { "%.5f".format(java.util.Locale.US, it) }).apply()
+            level = 0f
+            viewModelScope.launch { ear.stop() }
         }
     }
 
@@ -447,19 +571,25 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         hintJob = viewModelScope.launch {
             // Offline hints first, so there is always something to tap at once.
             val heardEnglish = heard?.let { translator.translate(it, theirs, ENGLISH) }
-            val offline = offlineHints(heardEnglish, scenario, usedEnglish).map { localise(it) }
-            hints.clear(); hints.addAll(offline)
+            val offline = offlineHints(heardEnglish, scenario, usedEnglish).map { localise(details.fill(it), it.text) }
+            showHints(offline)
 
             val key = keys.load()
-            if (key.isBlank()) return@launch
+            if (key.isBlank() || mode == Mode.AI) return@launch
             try {
-                val goal = if (scenario.title == "Custom") customGoal.ifBlank { scenario.goal } else scenario.goal
-                val ai = Hints.suggest(key, goal, mine, theirs, bubbles.toList())
-                if (ai.isNotEmpty()) { hints.clear(); hints.addAll(ai.map { Phrase(it, fill = it.contains("…")) }) }
+                val about = goal() + details.summary.let { if (it.isBlank()) "" else " ($it)" }
+                val ai = Hints.suggest(key, about, mine, theirs, bubbles.toList())
+                if (ai.isNotEmpty()) showHints(ai.map { Phrase(it, fill = it.contains("…")) })
             } catch (e: Hints.HintError) {
                 status = "AI hints are off: ${e.message}. Using built-in hints."
             }
         }
+    }
+
+    private suspend fun showHints(list: List<Phrase>) {
+        val says = if (mode == Mode.GUIDE) list.associate { it.text to translator.translate(it.text, mine, theirs) } else emptyMap()
+        hintSays.clear(); hintSays.putAll(says)
+        hints.clear(); hints.addAll(list)
     }
 
     private fun speak(text: String) {
@@ -481,13 +611,11 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     fun testVoice() { viewModelScope.launch { runCatching { speak(translator.translate("Hello, I would like to book a table.", ENGLISH, theirs)) } } }
 
     fun testMic() {
-        if (micTesting || listening || talking) return
+        if (micTesting || listening) return
         viewModelScope.launch {
             if (!prepareEar()) return@launch
             micTesting = true; micHeard = false; ear.muted = false
-            ear.start(object : Ear.Listener {
-                override fun onPartial(text: String) {}
-                override fun onHeard(text: String) {}
+            ear.start(theirs, null, object : Ear.Listener {
                 override fun onLevel(peak: Int, silenced: Boolean) {
                     viewModelScope.launch { if (micTesting) { level = (peak / 12000f).coerceAtMost(1f); if (peak > 2000) micHeard = true } }
                 }
@@ -582,7 +710,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         try {
             telecom.placeCall(uri, Bundle().apply { putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, true) })
         } catch (e: SecurityException) { dialNote = "Allow Phone so the app can dial."; return }
-        dialOpen = false
+        dialOpen = false; expectGreeting = true
         watchForCall(placedHere = true)
     }
 
@@ -608,7 +736,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             }
             delay(1200) // let the phone's own call screen open first
             if (!inCall()) return@launch
-            if (!placedHere) { newCall(); talkName = name; talkNumber = called; dialOpen = false; contactsOpen = false }
+            if (!placedHere) { newCall(); talkName = name; talkNumber = called; expectGreeting = true; dialOpen = false; contactsOpen = false }
             listenOnReturn = CallEarService.on
             if (resumed) resumeListening() else CallEarService.bringAppToFront()
         }
@@ -622,7 +750,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     /** Polled while the app is on screen. */
     fun refreshCall() {
         val now = inCall()
-        if (onCall && !now) { if (listening) stopListening(); stopTalking(); status = "" }
+        if (onCall && !now) { if (listening) stopListening(); aiJob?.cancel(); aiThinking = false; status = "" }
         onCall = now
     }
 
@@ -647,9 +775,16 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearKeyStatus() { keyStatus = "" }
 
-    override fun onCleared() { recognizer?.destroy(); talkRecognizer?.destroy(); ear.close(); tts?.shutdown(); translator.close() }
+    override fun onCleared() { recognizer?.destroy(); ear.close(); tts?.shutdown(); translator.close() }
 
     private companion object {
+        /** Different sounds, and long enough to learn a voice from. */
+        val TRAINING = listOf(
+            "Hello, this is my normal voice when I am on the phone.",
+            "I would like to book a table for tomorrow evening, please.",
+            "Could you tell me what time you open and how much it costs?",
+            "Thank you very much for your help, and have a nice day.",
+        )
         const val QUIET = "I can't hear anything. Turn on speaker in the call and turn it up."
     }
 }

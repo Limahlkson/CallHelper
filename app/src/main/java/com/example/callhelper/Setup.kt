@@ -74,7 +74,7 @@ fun SetupScreen(vm: CallViewModel) {
     var opened by remember { mutableStateOf<String?>(null) }
     BackHandler { vm.finishSetup() }
 
-    val steps = remember(tick, denied, vm.mine, vm.theirs, vm.preparing, vm.info, vm.micTesting, vm.micHeard, vm.level, vm.phonePrepDone, vm.triedAccessibility, CallEarService.on) {
+    val steps = remember(tick, denied, vm.mine, vm.theirs, vm.preparing, vm.info, vm.micTesting, vm.micHeard, vm.level, vm.phonePrepDone, vm.triedAccessibility, vm.knowsMyVoice, CallEarService.on) {
         val speech = vm.ear.ready(vm.mine) && vm.ear.ready(vm.theirs)
         val missing = listOf(vm.mine, vm.theirs).filterNot { vm.ear.ready(it) }
         val battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
@@ -124,6 +124,10 @@ fun SetupScreen(vm: CallViewModel) {
                     Button(onClick = { ctx.openAccessibility() }) { Text("Open Accessibility") }
                     Text("No three dots? They only appear after Android has refused once in step 2.", style = MaterialTheme.typography.bodySmall)
                 }
+            },
+            Step("Teach it your voice", vm.knowsMyVoice, optional = true) {
+                Text(if (vm.knowsMyVoice) "It knows your voice." else "Read four short sentences, so it can tell you apart from the other person without any buttons.")
+                Button(onClick = { vm.openTraining() }, enabled = speech && ctx.allowed(Manifest.permission.RECORD_AUDIO)) { Text(if (vm.knowsMyVoice) "Teach it again" else "Start") }
             },
             Step("${vm.theirs.name} voice", vm.hasVoice(), optional = true) {
                 if (vm.hasVoice()) {

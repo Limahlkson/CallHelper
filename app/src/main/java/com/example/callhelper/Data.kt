@@ -85,12 +85,17 @@ private val REPLIES: List<Pair<Regex, List<Phrase>>> = listOf(
 
 val REPEAT = say("Could you repeat that more slowly, please?")
 
+/** Answers that fit what they just said, best first. */
+fun directReplies(heardEnglish: String): List<Phrase> {
+    val h = heardEnglish.lowercase()
+    return REPLIES.filter { it.first.containsMatchIn(h) }.flatMap { it.second }.distinct()
+}
+
 /** Up to 3 replies in English, given what they said (English) and what I have already said (English). */
 fun offlineHints(heardEnglish: String?, scenario: Scenario, used: Set<String>): List<Phrase> {
     val out = LinkedHashSet<Phrase>()
     if (heardEnglish != null) {
-        val h = heardEnglish.lowercase()
-        REPLIES.filter { it.first.containsMatchIn(h) }.forEach { out.addAll(it.second) }
+        out.addAll(directReplies(heardEnglish))
     }
     val understood = out.isNotEmpty()
     val next = scenario.phrases.filter { it.text !in used }
@@ -98,4 +103,5 @@ fun offlineHints(heardEnglish: String?, scenario: Scenario, used: Set<String>): 
     return (next.take(2) + REPEAT).take(3)
 }
 
-data class Bubble(val mine: Boolean, val original: String, val translated: String, val theirLang: String)
+/** [ai]: said by the AI on the user's behalf. */
+data class Bubble(val mine: Boolean, val original: String, val translated: String, val theirLang: String, val ai: Boolean = false)

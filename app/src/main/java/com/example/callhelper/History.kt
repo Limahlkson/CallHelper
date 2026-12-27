@@ -41,7 +41,7 @@ class HistoryStore(context: Context) {
             val o = arr.getJSONObject(i); val l = o.getJSONArray("lines")
             Talk(
                 o.getLong("id"), o.optString("name"), o.optString("number"), o.optString("scenario"), o.optString("mine"), o.optString("theirs"),
-                List(l.length()) { n -> l.getJSONObject(n).let { Bubble(it.getBoolean("me"), it.getString("said"), it.getString("means"), o.optString("theirs")) } },
+                List(l.length()) { n -> l.getJSONObject(n).let { Bubble(it.getBoolean("me"), it.getString("said"), it.getString("means"), o.optString("theirs"), it.optBoolean("ai")) } },
             )
         }
     } catch (e: Exception) { emptyList() }
@@ -50,7 +50,7 @@ class HistoryStore(context: Context) {
         val arr = JSONArray()
         talks.forEach { t ->
             val lines = JSONArray()
-            t.lines.forEach { lines.put(JSONObject().put("me", it.mine).put("said", it.original).put("means", it.translated)) }
+            t.lines.forEach { lines.put(JSONObject().put("me", it.mine).put("said", it.original).put("means", it.translated).put("ai", it.ai)) }
             arr.put(JSONObject().put("id", t.id).put("name", t.name).put("number", t.number).put("scenario", t.scenario).put("mine", t.mine).put("theirs", t.theirs).put("lines", lines))
         }
         val out = file.startWrite()

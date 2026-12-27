@@ -43,7 +43,7 @@ object Hints {
         ask(key, 5, "Say OK"); null
     } catch (e: HintError) { e.message }
 
-    private suspend fun ask(key: String, maxTokens: Int, prompt: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun ask(key: String, maxTokens: Int, prompt: String): String = withContext(Dispatchers.IO) {
         try {
             val body = JSONObject()
                 .put("model", MODEL)

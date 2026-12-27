@@ -146,12 +146,78 @@ class AppTest {
         rule.waitUntil(30_000) { "es" !in vm.packs && "es" !in vm.speechPacks }
     }
 
-    @Test fun talkButtonDoesNotCrash() {
-        rule.onNodeWithTag("talk").performClick()
-        Thread.sleep(1500)
-        assertTrue(vm.talking || vm.status.isNotBlank())
-        shot("16_talk")
-        rule.waitUntil(30_000) { !vm.talking }
+    private fun turn(mine: String, mineConf: Double, theirs: String, theirsConf: Double) = Turn(Side(mine, mineConf), Side(theirs, theirsConf), null, 0)
+    private fun begin(m: Mode, d: Details = Details()) {
+        rule.runOnUiThread { vm.chooseMode(m); vm.newCall(); vm.saveDetails(d) }
+        rule.waitUntil(60_000) { !vm.preparing && vm.phrases.isNotEmpty() }
+    }
+
+    @Test fun iTalkModeHandlesBothSpeakersByItself() {
+        begin(Mode.TALK)
+        rule.runOnUiThread { vm.expectGreeting = true; vm.onTurn(turn("the to run adler gotten album", 0.49, "restaurant adler guten abend", 0.92)) }
+        rule.waitUntil(30_000) { vm.bubbles.size == 1 }
+        assertFalse(vm.bubbles[0].mine)
+        rule.runOnUiThread { vm.onTurn(turn("i would like to book a table for four people", 1.0, "ein gut magdeburger tv", 0.7)) }
+        rule.waitUntil(30_000) { vm.bubbles.size == 2 }
+        assertTrue(vm.bubbles[1].mine); assertTrue(vm.bubbles[1].translated, vm.bubbles[1].translated.contains("vier", true))
+        // Wrong person: the line changes sides
+        rule.runOnUiThread { vm.onTurn(turn("yeah", 1.0, "ja", 1.0)) }
+        rule.waitUntil(30_000) { vm.bubbles.size == 3 && vm.swapTo.isNotBlank() }
+        val was = vm.bubbles[2].mine
+        rule.runOnUiThread { vm.swapSpeaker() }
+        rule.waitUntil(30_000) { vm.bubbles.size == 3 && vm.bubbles[2].mine != was }
+        shot("16_i_talk")
+    }
+
+    @Test fun aiModeAnswersFromDetailsAndAsksWhenUnsure() {
+        begin(Mode.AI, Details(name = "Dave", people = "4", day = "tomorrow", time = "7:30 pm"))
+        rule.runOnUiThread { vm.onTurn(turn("the to run adler", 0.49, "restaurant adler guten abend", 0.92)) }
+        rule.waitUntil(30_000) { vm.bubbles.size == 2 && !vm.aiThinking }
+        Log.i("CallHelperTest", "AI OPENS ${vm.bubbles[1].translated}")
+        assertTrue(vm.bubbles[1].ai); assertTrue(vm.bubbles[1].original.contains("automated assistant")); assertTrue(vm.bubbles[1].translated.contains("Dave"))
+        rule.runOnUiThread { vm.onTurn(turn("had the feel of", 0.6, "auf welchen namen bitte", 1.0)) }
+        rule.waitUntil(30_000) { vm.bubbles.size == 4 && !vm.aiThinking }
+        Log.i("CallHelperTest", "AI ANSWERS ${vm.bubbles[3].translated}")
+        assertTrue(vm.bubbles[3].translated.contains("Dave"))
+        // An offer of another time is not the AI's to accept
+        rule.runOnUiThread { vm.onTurn(turn("leader sin wear", 0.6, "leider sind wir um halb acht voll geht auch neun uhr", 1.0)) }
+        rule.waitUntil(30_000) { vm.aiAsk.isNotBlank() && vm.hints.isNotEmpty() }
+        assertEquals(5, vm.bubbles.size)
+        shot("19_ai_asks")
+        begin(Mode.TALK)
+    }
+
+    @Test fun guideModeShowsWhatToReadOutAndStaysSilent() {
+        begin(Mode.GUIDE, Details(people = "4"))
+        rule.runOnUiThread { vm.onTurn(turn("had the feel of", 0.6, "für wie viele personen", 1.0)) }
+        rule.waitUntil(30_000) { vm.hintSays.isNotEmpty() }
+        shot("20_guide")
+        assertEquals("For 4 people, please.", vm.hints[0].text)
+        val line = vm.hintSays.getValue(vm.hints[0].text)
+        // The user reads it out: that must not be taken for the other person
+        rule.runOnUiThread { vm.onTurn(turn("fewer fear", 0.5, line.lowercase(), 0.9)) }
+        Thread.sleep(2500)
+        assertEquals(1, vm.bubbles.size)
+        begin(Mode.TALK)
+    }
+
+    @Test fun detailsAndTrainingScreens() {
+        rule.onNodeWithTag("menu").performClick(); rule.onNodeWithText("Your details").performClick()
+        rule.onNodeWithTag("d_name").performTextInput("Dave"); rule.onNodeWithTag("d_people").performTextInput("4")
+        shot("21_details")
+        rule.onNodeWithTag("saveDetails").performClick()
+        rule.waitUntil(60_000) { !vm.preparing && vm.phrases.isNotEmpty() }
+        assertTrue(vm.phrases.any { it.text == "A table for 4 people, please." }); assertTrue(vm.phrases.any { it.text == "My name is Dave." })
+        rule.onNodeWithTag("menu").performClick(); rule.onNodeWithText("Teach it your voice").performClick()
+        rule.onNodeWithTag("trainStart").performClick()
+        rule.waitUntil(240_000) { vm.trainStep == 0 || vm.trainNote.isNotBlank() }
+        shot("22_training")
+        assertEquals(vm.trainNote, 0, vm.trainStep)
+        val v = DoubleArray(128) { it.toDouble() }
+        for (i in 0..3) rule.runOnUiThread { vm.trainTurn(Turn(Side(vm.trainLines[i].lowercase(), 1.0), Side("", 0.0), v, 200)) }
+        rule.waitForIdle(); assertTrue(vm.knowsMyVoice)
+        rule.onNodeWithText("Forget my voice").performClick(); assertFalse(vm.knowsMyVoice)
+        rule.runOnUiThread { vm.closeTraining(); vm.saveDetails(Details()) }
     }
 
     @Test fun previousTalksSavedScrolledAndCalledAgain() {
@@ -209,6 +275,6 @@ class AppTest {
         rule.onNodeWithTag("listen").performClick()
         Thread.sleep(4000)
         rule.waitForIdle()
-        Log.i("CallHelperTest", "LISTEN listening=${vm.listening} status='${vm.status}'")
+        Log.i("CallHelperTest", "LISTEN info=${vm.info} listening=${vm.listening} status='${vm.status}'")
     }
 }

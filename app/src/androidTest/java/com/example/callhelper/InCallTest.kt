@@ -35,7 +35,7 @@ class InCallTest {
         val ready = CountDownLatch(1); val tts = TextToSpeech(ctx) { ready.countDown() }
         assertTrue(ready.await(30, TimeUnit.SECONDS)); tts.language = Locale.GERMANY
         val ear = Ear(ctx)
-        runBlocking { ear.prepare(GERMAN) }
+        runBlocking { ear.prepare(ENGLISH); ear.prepare(GERMAN) }
         val heard = listOf("Für wie viele Personen möchten Sie reservieren?", "Leider sind wir heute Abend ausgebucht.", "Wie ist Ihr Name, bitte?").map { line ->
             val f = File(ctx.cacheDir, "t.wav"); val done = CountDownLatch(1)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -51,7 +51,7 @@ class InCallTest {
             val step = rate / 8000
             val phone = ShortArray(pcm.size / step) { i -> (0 until step).map { pcm[i * step + it].toInt() }.average().toInt().toShort() }
             val up = ShortArray(phone.size * 2) { phone[it / 2] }
-            ear.recognise(up, 16000).also { log("SPEECH '$line' -> '$it' (rate $rate)") }
+            ear.feed(up + ShortArray(16000), ENGLISH, GERMAN).joinToString(" ") { it.theirs.text }.also { log("SPEECH '$line' -> '$it' (rate $rate)") }
         }
         assertTrue(heard[0].contains("personen")); assertTrue(heard[1].contains("ausgebucht")); assertTrue(heard[2].contains("name"))
         ear.close(); tts.shutdown()
