@@ -1,0 +1,32 @@
+FLOW ok: setup helper opens by itself on first start
+FLOW ocr check 2.1s: ['Setup', '0 of 4 needed steps done.', '1', 'Needed', 'Languages and downloads', 'Translation: downloading...', 'English and German speech: not downloaded', '(85 MB)', 'Microphone', 'Needed', 'Phone calls', 'Needed']
+FLOW ok: screenshot reading works on this machine
+FLOW ok: translation downloaded, speech download offered
+FLOW ok: downloads finished, moved on to microphone
+FLOW ok: microphone allowed, moved on to phone
+FLOW ok: phone allowed, moved on to accessibility
+FLOW restricted op after trying: ACCESS_RESTRICTED_SETTINGS: ignore; rejectTime=+2s833ms ago
+FLOW ok: helper shows how to unblock after Android refused
+FLOW restricted op after allowing: ACCESS_RESTRICTED_SETTINGS: allow; rejectTime=+9s486ms ago
+FLOW ok: Accessibility page opened, not the old App info page
+FLOW ok: came straight back to the app after switching on
+FLOW ok: all needed steps done
+FLOW ok: share without a number explains what to do
+FLOW Android opens tel: links with: ['com.google.android.dialer/com.android.dialer.main.impl.MainActivity']
+FLOW Google Maps installed: True
+FLOW ok: number filled in, not dialled
+FLOW ok: nothing dialled by itself
+FLOW call screen appeared first: True com.google.android.dialer/com.android.incallui.LegacyInCallActivity
+FLOW ok: Call Helper came back over the call screen
+FLOW audio: ['- Actual mode = MODE_IN_CALL', '- Mode owner:', '- Mode owner stack:', 'Computed Preferred communication device: AudioDeviceAttributes: role:output type:speaker addr: name:sdk_gphone64_x86_64 profiles:[] descriptors:[]', 'Active communication device: AudioDeviceAttributes: role:output type:speaker addr: name:sdk_gphone64_x86_64 profiles:[] descriptors:[]']
+FLOW ok: phone is on the call
+FLOW recording: ['session:145 -- source client=VOICE_RECOGNITION, dev=1ch 16000Hz ENCODING_PCM_16BIT -- uid:10192 -- patch:32 -- pack:com.example.callhelper -- format client=1ch 16000Hz ENCODING_PCM_16BIT, dev=1ch 1600', '12-27 21:26:20:747 rec start riid:119 uid:10192 session:145 src:VOICE_RECOGNITION not silenced pack:com.example.callhelper']
+FLOW ok: listening started by itself
+FLOW ok: End call hung up
+FLOW ok: back to normal after the call
+FLOW ok: our Maps button opened Google Maps
+FLOW ok: the phone's own call screen opened first
+FLOW ok: Call Helper opened by itself when speaker came on
+FLOW ok: listening on the call from Maps
+FLOW ok: End call hung up
+FLOW result: all good

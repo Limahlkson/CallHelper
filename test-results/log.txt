@@ -1,0 +1,18 @@
+--------- beginning of main
+12-27 21:27:22.901  8955  8989 I CallHelperTest: SPANISH Una mesa para cuatro personas, por favor. -> OO-nah MEH-sah PAH-rah KWAH-troh pehr-SOH-nahs, pohr fah-BOHR.
+12-27 21:27:29.818  8955  8989 I CallHelperTest: KEY STATUS Saved, but the API key was rejected.
+12-27 21:27:34.203  8955  8989 I CallHelperTest: AI OPENS Hallo, hier spricht ein automatischer Assistent. Ich rufe im Auftrag von Dave an. Ich möchte morgen um 19:30 Uhr einen Tisch für 4 Personen buchen.
+12-27 21:27:35.042  8955  8989 I CallHelperTest: AI ANSWERS Mein Name ist Dave.
+12-27 21:27:35.626  8955  8989 I CallHelperTest: AI HEARD Unfortunately, we are fully at 7:30 too nine o'clock
+12-27 21:28:11.094  8955  8989 I CallHelperTest: SAID Hello, I would like to book a table. -> Hallo, ich möchte einen Tisch buchen. | ttsReady=true status=''
+12-27 21:28:11.316  8955  8989 I CallHelperTest: HEARD Für wie viele Personen? -> For how many people? | hints=[For … people, please., Just for two people, please., Could you repeat that more slowly, please?]
+12-27 21:28:13.732  8955  8989 I CallHelperTest: SAID For four people, please. -> Für vier Personen bitte.
+12-27 21:28:19.467  8955  8989 I CallHelperTest: GERMAN PHRASES [Hallo, ich verwende eine Übersetzungs-App für diesen Anruf. Ist das okay?, Hallo, ich rufe mit einer Anfrage an., Ja, bitte., Nein, danke., Vielen Dank für Ihre Hilfe. Auf Wiedersehen!]
+12-27 21:28:35.717  8955  8989 I CallHelperTest: LISTEN info= listening=true status=''
+12-27 21:28:52.948 11102 11122 I CallHelperTest: SPEECH 'Für wie viele Personen möchten Sie reservieren?' -> 'für wie viele personen möchten wie reservieren' (rate 24000)
+12-27 21:28:54.894 11102 11122 I CallHelperTest: SPEECH 'Leider sind wir heute Abend ausgebucht.' -> 'leider sind wir heute abend ausgebucht' (rate 24000)
+12-27 21:28:56.879 11102 11122 I CallHelperTest: SPEECH 'Wie ist Ihr Name, bitte?' -> 'wie ist ihr name bitte' (rate 24000)
+12-27 21:29:01.843 11102 11122 I CallHelperTest: INCALL service=off micSilenced=true
+12-27 21:29:02.048 11102 11122 I CallHelperTest: WAITING_FOR_SERVICE
+12-27 21:29:07.906 11102 11122 I CallHelperTest: INCALL service=on mode=2 micSilenced=false peak=8 status=''
+12-27 21:29:15.906 11102 11122 I CallHelperTest: SCREENSHOT_NOW
