@@ -17,5 +17,9 @@ class PhoneNumbersTest {
         assertNull(PhoneNumbers.find("Adler 4.5 (1200)"))
     }
     @Test fun stripsNetworkControlCodes() = assertEquals("21012345", PhoneNumbers.clean("*21*012345#"))
+    @Test fun sameNumberWithAndWithoutCountryCode() {
+        assertTrue(PhoneNumbers.same("491711234567", "01711234567")); assertTrue(PhoneNumbers.same("+491711234567", "0171 1234567"))
+        assertFalse(PhoneNumbers.same("491711234567", "01711234568")); assertFalse(PhoneNumbers.same("110", "0110"))
+    }
     @Test fun nameSkipsLinks() = assertEquals("Restaurant Adler", PhoneNumbers.nameIn("https://maps.app.goo.gl/abc\nRestaurant Adler"))
 }

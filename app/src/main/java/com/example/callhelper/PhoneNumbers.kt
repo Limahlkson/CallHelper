@@ -22,6 +22,10 @@ object PhoneNumbers {
             }
     }
 
+    /** Last digits, which stay the same with or without a country code (0171… and +49171…). */
+    fun tail(n: String) = n.filter { it.isDigit() }.trimStart('0').takeLast(9)
+    fun same(a: String, b: String) = tail(a).length >= 6 && (tail(a) == tail(b) || (tail(a).length < 9 && b.endsWith(tail(a))) || (tail(b).length < 9 && a.endsWith(tail(b))))
+
     /** The first line that is not a link or a number: the business name in a Google Maps share. */
     fun nameIn(text: String): String? = text.lines().map { it.replace(Regex("""\S+://\S+"""), "").trim() }
         .firstOrNull { l -> l.any { it.isLetter() } }?.take(60)

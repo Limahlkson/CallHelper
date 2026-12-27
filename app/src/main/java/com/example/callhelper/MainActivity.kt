@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    if (vm.languagesOpen) LanguagesScreen(vm) else if (vm.askSetup) SetupScreen(vm) else if (vm.dialOpen) DialScreen(vm) else if (vm.historyOpen) HistoryScreen(vm) else Screen(vm)
+                    if (vm.languagesOpen) LanguagesScreen(vm) else if (vm.askSetup) SetupScreen(vm) else if (vm.contactsOpen) ContactsScreen(vm) else if (vm.dialOpen) DialScreen(vm) else if (vm.historyOpen) HistoryScreen(vm) else Screen(vm)
                 }
             }
         }

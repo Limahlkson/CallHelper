@@ -89,6 +89,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     var mapsQuery by mutableStateOf("")
     var dialNote by mutableStateOf("")
     var onCall by mutableStateOf(false); private set
+    var contactsOpen by mutableStateOf(false)
+    internal var whatsApp by mutableStateOf(WhatsApp.installed(app))
     private var watchJob: Job? = null
     private var leftForMapsAt = 0L
     private var listenOnReturn = false
@@ -278,7 +280,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         LANGUAGES.firstOrNull { it.name == t.theirs }?.let { theirs = it }
         saveLangs()
         pickScenario(SCENARIOS.indexOfFirst { it.title == t.scenario }.coerceAtLeast(0))
-        number = t.number; placeName = t.name; dialNote = ""; historyOpen = false; dialOpen = true
+        number = t.number; placeName = t.name; dialNote = ""; historyOpen = false; contactsOpen = false; dialOpen = true
     }
 
     fun repeatAloud(b: Bubble) { if (b.mine) speak(b.translated) }
@@ -500,7 +502,19 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Dialler and Google Maps ----
 
-    fun openDialler() { dialNote = ""; dialOpen = true }
+    fun openDialler() { dialNote = ""; whatsApp = whatsApp || WhatsApp.installed(getApplication()); dialOpen = true }
+    fun pickContact(e: PhoneEntry) { number = e.number; placeName = e.name; dialNote = ""; contactsOpen = false; dialOpen = true }
+
+    /** WhatsApp decides about its own speaker button, so Call Helper comes forward once the user turns speaker on. */
+    fun whatsAppCall(ctx: Context) {
+        val n = PhoneNumbers.clean(number)
+        val direct = if (ctx.allowed(android.Manifest.permission.READ_CONTACTS)) runCatching { WhatsApp.callIntent(ctx, n) }.getOrNull() else null
+        if (direct != null && ctx.openFirst(direct)) { watchForCall(placedHere = false, name = placeName, called = n); return }
+        val chat = WhatsApp.chatIntent(ctx, n)
+        if (chat == null || !ctx.openFirst(chat)) { dialNote = "WhatsApp could not open this number."; return }
+        dialNote = "In WhatsApp, tap the phone icon to call, then turn on speaker."
+        watchForCall(placedHere = false, name = placeName, called = n)
+    }
 
     /** A number tapped in another app, or a place shared from Google Maps. It is only filled in, never dialled by itself. */
     fun receive(intent: Intent?) {
@@ -508,7 +522,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 val n = PhoneNumbers.clean(intent.data?.schemeSpecificPart ?: return)
                 if (n.isBlank()) return
-                number = n; placeName = ""; dialNote = ""; askSetup = false; historyOpen = false; dialOpen = true
+                number = n; placeName = ""; dialNote = ""; askSetup = false; historyOpen = false; contactsOpen = false; dialOpen = true
             }
             Intent.ACTION_SEND -> {
                 val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
@@ -516,7 +530,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 val n = PhoneNumbers.find(text)
                 number = n.orEmpty(); placeName = PhoneNumbers.nameIn(text).orEmpty()
                 dialNote = if (n == null) "Google Maps did not include the phone number. Hold the number in Maps to copy it, then tap Paste." else ""
-                askSetup = false; historyOpen = false; dialOpen = true
+                askSetup = false; historyOpen = false; contactsOpen = false; dialOpen = true
             }
         }
     }
@@ -576,7 +590,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     internal fun speakerOn() = audio.isSpeakerphoneOn
 
     /** Once the call is up and on speaker, bring Call Helper back over the call screen and start listening. */
-    private fun watchForCall(placedHere: Boolean) {
+    private fun watchForCall(placedHere: Boolean, name: String = "", called: String = "") {
         watchJob?.cancel()
         watchJob = viewModelScope.launch {
             val giveUp = System.currentTimeMillis() + if (placedHere) 60_000 else 600_000
@@ -594,7 +608,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             }
             delay(1200) // let the phone's own call screen open first
             if (!inCall()) return@launch
-            if (!placedHere) { newCall(); dialOpen = false }
+            if (!placedHere) { newCall(); talkName = name; talkNumber = called; dialOpen = false; contactsOpen = false }
             listenOnReturn = CallEarService.on
             if (resumed) resumeListening() else CallEarService.bringAppToFront()
         }
@@ -616,7 +630,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     @Suppress("DEPRECATION")
     fun endCall() {
         val ok = Build.VERSION.SDK_INT >= 28 && runCatching { getApplication<Application>().getSystemService(TelecomManager::class.java).endCall() }.getOrDefault(false)
-        if (!ok) status = "Could not hang up from here. Use the phone's own call screen."
+        if (!ok) status = "Could not hang up from here. Hang up in the app you are calling with."
     }
 
     fun saveKey(key: String) {

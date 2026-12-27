@@ -30,11 +30,17 @@ fun DialScreen(vm: CallViewModel) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.all { it }) vm.placeCall() else vm.dialNote = "Allow Phone so the app can dial. You can do that in Menu, Setup helper."
     }
+    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.contactsOpen = true else vm.dialNote = "Allow Contacts to pick from your phone book. You can do that in the phone's settings for Call Helper."
+    }
     BackHandler { vm.dialOpen = false }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("New call", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = {
+                if (ctx.allowed(android.Manifest.permission.READ_CONTACTS)) vm.contactsOpen = true else askContacts.launch(android.Manifest.permission.READ_CONTACTS)
+            }) { Text("Contacts") }
             TextButton(onClick = { vm.dialOpen = false }) { Text("Close") }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -84,10 +90,17 @@ fun DialScreen(vm: CallViewModel) {
                 }
             }
         }
-        Button(
-            onClick = { if (ctx.allowed(*PHONE_PERMISSIONS)) vm.placeCall() else ask.launch(PHONE_PERMISSIONS) },
-            enabled = vm.number.length >= 3, colors = ButtonDefaults.buttonColors(containerColor = CallGreen, contentColor = Color.White),
-            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("call"),
-        ) { Text("Call with speaker on") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { if (ctx.allowed(*PHONE_PERMISSIONS)) vm.placeCall() else ask.launch(PHONE_PERMISSIONS) },
+                enabled = vm.number.length >= 3, colors = ButtonDefaults.buttonColors(containerColor = CallGreen, contentColor = Color.White),
+                modifier = Modifier.weight(1.4f).height(56.dp).testTag("call"),
+            ) { Text("Call with speaker on", textAlign = TextAlign.Center) }
+            if (vm.whatsApp) OutlinedButton(
+                onClick = { vm.whatsAppCall(ctx) }, enabled = vm.number.length >= 6,
+                modifier = Modifier.weight(1f).height(56.dp).testTag("whatsapp"),
+            ) { Text("WhatsApp") }
+        }
+        if (vm.whatsApp) Text("On WhatsApp, turn on speaker once it rings: Call Helper then opens by itself.", style = MaterialTheme.typography.bodySmall)
     }
 }

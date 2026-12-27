@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A stand-in for WhatsApp: an internet call made by a different app. Test build only. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <application>
+        <activity android:name="com.example.fakecall.FakeCallActivity" android:exported="true" android:label="Fake internet call" />
+        <service android:name="com.example.fakecall.FakeCallService" android:exported="false" android:foregroundServiceType="microphone" />
+    </application>
+</manifest>

@@ -178,6 +178,24 @@ class AppTest {
         assertTrue(HistoryStore(rule.activity).load().isEmpty())
     }
 
+    /** ci/quick.sh puts Anna Adler (with a WhatsApp entry) and Ben Bauer in the phone book. */
+    @Test fun contactsFillTheDialler() {
+        rule.runOnUiThread { vm.whatsApp = true }
+        rule.onNodeWithText("New call").performClick()
+        rule.onNodeWithText("Contacts").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Ben Bauer").fetchSemanticsNodes().isNotEmpty() }
+        shot("17_contacts")
+        rule.onNodeWithTag("contactSearch").performTextInput("anna")
+        rule.onNodeWithText("Ben Bauer").assertDoesNotExist()
+        rule.onNodeWithText("Anna Adler").performClick()
+        rule.onNodeWithTag("number").assertTextEquals("01711234567")
+        shot("18_dialler_with_contact")
+        val i = WhatsApp.callIntent(rule.activity, "01711234567")!!
+        Log.i("CallHelperTest", "WHATSAPP ${i.data} ${i.type} ${i.`package`} | chat ${WhatsApp.chatIntent(rule.activity, "+49301234567")?.data}")
+        assertEquals("com.whatsapp", i.`package`)
+        assertNull(WhatsApp.callIntent(rule.activity, "03055566677"))
+    }
+
     @Test fun diallerKeypad() {
         rule.onNodeWithText("New call").performClick()
         "+4930".forEach { rule.onNodeWithTag("key$it").performScrollTo().performClick() }
