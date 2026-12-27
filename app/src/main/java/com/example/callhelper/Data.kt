@@ -1,23 +1,5 @@
 package com.example.callhelper
 
-import com.google.mlkit.nl.translate.TranslateLanguage
-import java.util.Locale
-
-data class Lang(val name: String, val ml: String, val tag: String) {
-    val locale: Locale get() = Locale.forLanguageTag(tag)
-}
-
-val LANGUAGES = listOf(
-    Lang("English", TranslateLanguage.ENGLISH, "en-GB"),
-    Lang("German", TranslateLanguage.GERMAN, "de-DE"),
-    Lang("Spanish", TranslateLanguage.SPANISH, "es-ES"),
-    Lang("French", TranslateLanguage.FRENCH, "fr-FR"),
-    Lang("Italian", TranslateLanguage.ITALIAN, "it-IT"),
-    Lang("Portuguese", TranslateLanguage.PORTUGUESE, "pt-PT"),
-    Lang("Polish", TranslateLanguage.POLISH, "pl-PL"),
-    Lang("Turkish", TranslateLanguage.TURKISH, "tr-TR"),
-)
-val ENGLISH = LANGUAGES[0]
 
 /** A phrase with [fill] = true has a gap: tapping it opens it in the text box instead of saying it. */
 data class Phrase(val text: String, val fill: Boolean = false)

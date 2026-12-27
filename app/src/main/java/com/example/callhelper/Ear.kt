@@ -20,13 +20,6 @@ import java.net.URL
 import java.util.zip.ZipInputStream
 import kotlin.math.abs
 
-private val SPEECH_MODELS = mapOf(
-    "en" to "vosk-model-small-en-us-0.15", "de" to "vosk-model-small-de-0.15",
-    "es" to "vosk-model-small-es-0.42", "fr" to "vosk-model-small-fr-0.22",
-    "it" to "vosk-model-small-it-0.22", "pt" to "vosk-model-small-pt-0.3",
-    "pl" to "vosk-model-small-pl-0.22", "tr" to "vosk-model-small-tr-0.3",
-)
-
 /** Offline speech recognition inside our own process. Audio is only held in memory, never saved. */
 class Ear(context: Context) {
     interface Listener {
@@ -39,25 +32,39 @@ class Ear(context: Context) {
 
     private val root = File(context.filesDir, "speech")
     private val lock = Mutex()
-    private var model: Model? = null
-    private var modelLang: String? = null
+    /** The two most recently used languages stay in memory, so switching between talking and listening is quick. */
+    private val models = LinkedHashMap<String, Model>()
+    private var current: Model? = null
     private var session: Session? = null
 
     /** True while the app itself is talking, so it does not transcribe its own voice. */
     @Volatile var muted = false
 
-    fun isDownloaded(lang: Lang) = File(root, "${SPEECH_MODELS.getValue(lang.ml)}/.ok").exists()
+    fun hasModel(lang: Lang) = lang.ml in SPEECH_MODELS
+    fun isDownloaded(lang: Lang) = SPEECH_MODELS[lang.ml]?.let { File(root, "${it.first}/.ok").exists() } == true
+    /** Nothing more to fetch for this language. */
+    fun ready(lang: Lang) = !hasModel(lang) || isDownloaded(lang)
 
-    suspend fun prepare(lang: Lang, onProgress: (Int) -> Unit = {}) = lock.withLock {
-        if (modelLang == lang.ml) return@withLock
+    suspend fun fetch(lang: Lang, onProgress: (Int) -> Unit = {}) = lock.withLock {
+        withContext(Dispatchers.IO) { if (!isDownloaded(lang)) SPEECH_MODELS.getValue(lang.ml).first.let { download(it, File(root, it), onProgress) } }
+    }
+
+    suspend fun prepare(lang: Lang, onProgress: (Int) -> Unit = {}) {
+        fetch(lang, onProgress)
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                val m = models.remove(lang.ml) ?: Model(File(root, SPEECH_MODELS.getValue(lang.ml).first).path)
+                models[lang.ml] = m // newest last
+                current = m
+                while (models.size > 2) { val old = models.keys.first(); if (session?.uses(models[old]) == true) break; models.remove(old)?.close() }
+            }
+        }
+    }
+
+    suspend fun delete(lang: Lang) = lock.withLock {
         withContext(Dispatchers.IO) {
-            val name = SPEECH_MODELS.getValue(lang.ml)
-            val dir = File(root, name)
-            if (!File(dir, ".ok").exists()) download(name, dir, onProgress)
-            val old = model
-            model = Model(dir.path)
-            modelLang = lang.ml
-            if (session == null) old?.close()
+            models.remove(lang.ml)?.let { if (current === it) current = null; it.close() }
+            SPEECH_MODELS[lang.ml]?.let { File(root, it.first).deleteRecursively() }
         }
     }
 
@@ -80,7 +87,7 @@ class Ear(context: Context) {
         ZipInputStream(counting.buffered()).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                val out = File(root, e.name)
+                val out = File(dir, e.name.substringAfter('/')) // the folder inside is not always named like the file
                 if (!out.canonicalPath.startsWith(dir.canonicalPath)) throw IOException("Unexpected file in download")
                 if (e.isDirectory) out.mkdirs() else { out.parentFile?.mkdirs(); out.outputStream().use { zip.copyTo(it) } }
             }
@@ -90,15 +97,15 @@ class Ear(context: Context) {
 
     fun start(listener: Listener) {
         stop()
-        session = Session(model ?: return listener.onFailed("speech model missing"), listener).also { it.start() }
+        session = Session(current ?: return listener.onFailed("speech model missing"), listener).also { it.start() }
     }
 
     fun stop() { session?.let { it.running = false; it.join(1500) }; session = null }
 
-    fun close() { stop(); model?.close(); model = null; modelLang = null }
+    fun close() { stop(); models.values.forEach { it.close() }; models.clear(); current = null }
 
     /** For tests: recognise ready-made audio with the loaded model. */
-    internal fun recognise(pcm: ShortArray, rate: Int): String = Recognizer(model, rate.toFloat()).use { r ->
+    internal fun recognise(pcm: ShortArray, rate: Int): String = Recognizer(current, rate.toFloat()).use { r ->
         val parts = mutableListOf<String>()
         pcm.toList().chunked(rate / 10).forEach { c ->
             if (r.acceptWaveForm(c.toShortArray(), c.size)) parts += JSONObject(r.result).optString("text")
@@ -109,6 +116,7 @@ class Ear(context: Context) {
 
     private inner class Session(private val m: Model, private val out: Listener) : Thread("ear") {
         @Volatile var running = true
+        fun uses(other: Model?) = m === other
 
         @SuppressLint("MissingPermission")
         override fun run() {

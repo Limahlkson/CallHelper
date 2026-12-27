@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    if (vm.askSetup) SetupScreen(vm) else if (vm.dialOpen) DialScreen(vm) else if (vm.historyOpen) HistoryScreen(vm) else Screen(vm)
+                    if (vm.languagesOpen) LanguagesScreen(vm) else if (vm.askSetup) SetupScreen(vm) else if (vm.dialOpen) DialScreen(vm) else if (vm.historyOpen) HistoryScreen(vm) else Screen(vm)
                 }
             }
         }
@@ -57,14 +58,16 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Screen(vm: CallViewModel) {
+    var wantTalk by remember { mutableStateOf(false) }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.listen() else vm.status = "Allow the microphone so the app can hear the other person."
+        if (ok) { if (wantTalk) vm.talk() else vm.listen() } else vm.status = "Allow the microphone so the app can hear the other person."
     }
     val focus = LocalFocusManager.current
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { while (true) { vm.refreshCall(); delay(700) } }
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var soundsInfo by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     LaunchedEffect(vm.bubbles.size) { if (vm.bubbles.isNotEmpty()) list.scrollToItem(0) }
 
@@ -87,6 +90,8 @@ private fun Screen(vm: CallViewModel) {
                         text = { Text("Setup helper") },
                         onClick = { menu = false; vm.askSetup = true },
                     )
+                    DropdownMenuItem(text = { Text("Languages") }, onClick = { menu = false; vm.openLanguages(forMine = false) })
+                    DropdownMenuItem(text = { Text(if (vm.sounds) "Say it like: on" else "Say it like: off") }, onClick = { menu = false; soundsInfo = true })
                     DropdownMenuItem(text = { Text("Previous talks") }, onClick = { menu = false; vm.historyOpen = true })
                     DropdownMenuItem(text = { Text("Clear conversation") }, onClick = { menu = false; vm.newCall() })
                     DropdownMenuItem(
@@ -98,9 +103,9 @@ private fun Screen(vm: CallViewModel) {
         }
 
         if (setup) Row(verticalAlignment = Alignment.CenterVertically) {
-            LangPicker("I speak", vm.mine, Modifier.weight(1f)) { vm.pickMine(it) }
+            LangPicker(vm, true, Modifier.weight(1f))
             TextButton(onClick = { vm.swapLanguages() }) { Text("Swap") }
-            LangPicker("They speak", vm.theirs, Modifier.weight(1f)) { vm.pickTheirs(it) }
+            LangPicker(vm, false, Modifier.weight(1f))
         }
 
         if (setup) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -130,8 +135,8 @@ private fun Screen(vm: CallViewModel) {
             if (vm.partial.isNotBlank()) item { Text("${vm.partial}…", style = MaterialTheme.typography.bodyMedium) }
             if (vm.bubbles.isEmpty()) item {
                 Text(
-                    if (vm.onCall && CallEarService.on) "Tap a phrase below to say it in ${vm.theirs.name}. If they can't hear the app, read it aloud. For a menu (press 1 for…), use the keypad on the phone's own call screen."
-                    else if (CallEarService.on) "Tap New call to dial or find a business on Google Maps. Then tap a phrase to translate it, and read it aloud if they can't hear the app."
+                    if (vm.onCall && CallEarService.on) "Tap Talk and speak ${vm.mine.name}, or tap a phrase below. The app says it in ${vm.theirs.name}. If they can't hear the app, read it aloud. For a menu (press 1 for…), use the keypad on the phone's own call screen."
+                    else if (CallEarService.on) "Tap New call to dial or find a business on Google Maps. Then tap Talk and speak ${vm.mine.name}, or tap a phrase."
                     else "To use this during a call on this phone, open Menu and choose Setup helper. Or make the call on another phone, on speaker, next to this one.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -139,7 +144,7 @@ private fun Screen(vm: CallViewModel) {
             if (vm.bubbles.isEmpty() && !vm.onCall && vm.talks.isNotEmpty()) item {
                 OutlinedButton(onClick = { vm.historyOpen = true }, Modifier.padding(top = 12.dp)) { Text("Previous talks (${vm.talks.size})") }
             }
-            items(vm.bubbles.reversed()) { b -> BubbleView(b) { vm.repeatAloud(b) } }
+            items(vm.bubbles.reversed()) { b -> BubbleView(b, vm.sounds && vm.mine == ENGLISH) { vm.repeatAloud(b) } }
         }
 
         if (roomy && vm.hints.isNotEmpty()) {
@@ -165,15 +170,24 @@ private fun Screen(vm: CallViewModel) {
             DraftField(vm, Modifier.weight(1f))
             Button(onClick = { focus.clearFocus(); vm.say(vm.draft) }, enabled = vm.draft.isNotBlank() && !vm.draft.contains("…") && !vm.busy) { Text("Say") }
         }
-        if (vm.listening && vm.level > 0f) LinearProgressIndicator({ vm.level }, Modifier.fillMaxWidth())
-        Button(
-            onClick = { if (vm.listening) vm.stopListening() else mic.launch(Manifest.permission.RECORD_AUDIO) },
-            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("listen"),
-        ) { Text(if (vm.listening) "Listening… tap to stop" else "Listen to them (${vm.theirs.name})") }
+        if ((vm.listening || vm.talking) && vm.level > 0f) LinearProgressIndicator({ vm.level }, Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { if (vm.talking) vm.doneTalking() else { wantTalk = true; mic.launch(Manifest.permission.RECORD_AUDIO) } },
+                enabled = !vm.busy, colors = ButtonDefaults.buttonColors(containerColor = if (vm.talking) CallGreen else MaterialTheme.colorScheme.primary),
+                modifier = Modifier.weight(1f).height(60.dp).testTag("talk"),
+            ) { Text(if (vm.talking) "Speak now… tap when done" else "Talk (${vm.mine.name})", textAlign = TextAlign.Center) }
+            Button(
+                onClick = { if (vm.listening) vm.stopListening() else { wantTalk = false; mic.launch(Manifest.permission.RECORD_AUDIO) } },
+                colors = ButtonDefaults.buttonColors(containerColor = if (vm.listening) CallGreen else MaterialTheme.colorScheme.primary),
+                modifier = Modifier.weight(1f).height(60.dp).testTag("listen"),
+            ) { Text(if (vm.listening) "Listening… tap to stop" else "Listen (${vm.theirs.name})", textAlign = TextAlign.Center) }
+        }
     }
     }
 
     if (settings) KeyDialog(vm) { settings = false }
+    if (soundsInfo) SoundsDialog(vm) { soundsInfo = false }
 }
 
 /** Text box. When a phrase with a gap arrives, the gap is selected so typing replaces it. */
@@ -225,23 +239,50 @@ private fun KeyDialog(vm: CallViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-fun LangPicker(label: String, value: Lang, modifier: Modifier, onPick: (Lang) -> Unit) {
+private fun SoundsDialog(vm: CallViewModel, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Say it like") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Spell translations the way they sound in English", Modifier.weight(1f))
+                    Switch(vm.sounds, { vm.setSounds(it) }, Modifier.testTag("soundsSwitch"))
+                }
+                Text("It is a guide, not perfect. It only appears when you speak English.", style = MaterialTheme.typography.bodySmall)
+                Text(Phonetic.KEY, style = MaterialTheme.typography.bodyMedium)
+                if (!Phonetic.available(vm.theirs.ml)) Text("Not available for ${vm.theirs.name}.", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
+/** Offers the languages already on the phone; the rest are one tap further. */
+@Composable
+fun LangPicker(vm: CallViewModel, forMine: Boolean, modifier: Modifier) {
+    val value = if (forMine) vm.mine else vm.theirs
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(label, style = MaterialTheme.typography.labelSmall)
+                Text(if (forMine) "I speak" else "They speak", style = MaterialTheme.typography.labelSmall)
                 Text(value.name, maxLines = 1)
             }
         }
         DropdownMenu(open, { open = false }) {
-            LANGUAGES.forEach { l -> DropdownMenuItem(text = { Text(l.name) }, onClick = { open = false; onPick(l) }) }
+            LANGUAGES.filter { it.ml in vm.packs || it == value }.forEach { l ->
+                DropdownMenuItem(text = { Text(l.name) }, onClick = { open = false; if (l != value) { if (forMine) vm.pickMine(l) else vm.pickTheirs(l) } })
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("More languages…") }, onClick = { open = false; vm.openLanguages(forMine) })
         }
     }
 }
 
 @Composable
-fun BubbleView(b: Bubble, onTap: (() -> Unit)?) {
+fun BubbleView(b: Bubble, sounds: Boolean, onTap: (() -> Unit)?) {
+    val like = remember(b, sounds) { if (sounds && b.mine) LANGUAGES.firstOrNull { it.name == b.theirLang }?.let { Phonetic.of(b.translated, it.ml) } else null }
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (b.mine) Alignment.End else Alignment.Start) {
         Surface(
@@ -251,7 +292,11 @@ fun BubbleView(b: Bubble, onTap: (() -> Unit)?) {
         ) {
             Column(Modifier.padding(10.dp)) {
                 Text(if (!b.mine) "Them" else if (onTap != null) "You (tap to repeat)" else "You", style = MaterialTheme.typography.labelSmall)
-                if (b.mine && onTap != null && CallEarService.on) { // same phone: the user may need to read the translation out
+                if (like != null) {
+                    Text(like, Modifier.testTag("like"), style = if (onTap != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
+                    Text("${b.theirLang}: ${b.translated}", style = MaterialTheme.typography.bodyMedium)
+                    Text(b.original, style = MaterialTheme.typography.bodyMedium)
+                } else if (b.mine && onTap != null && CallEarService.on) { // same phone: the user may need to read the translation out
                     Text(b.translated, style = MaterialTheme.typography.titleLarge)
                     Text(b.original, style = MaterialTheme.typography.bodyMedium)
                 } else {

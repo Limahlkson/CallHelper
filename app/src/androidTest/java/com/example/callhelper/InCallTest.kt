@@ -35,7 +35,7 @@ class InCallTest {
         val ready = CountDownLatch(1); val tts = TextToSpeech(ctx) { ready.countDown() }
         assertTrue(ready.await(30, TimeUnit.SECONDS)); tts.language = Locale.GERMANY
         val ear = Ear(ctx)
-        runBlocking { ear.prepare(LANGUAGES[1]) }
+        runBlocking { ear.prepare(GERMAN) }
         val heard = listOf("Für wie viele Personen möchten Sie reservieren?", "Leider sind wir heute Abend ausgebucht.", "Wie ist Ihr Name, bitte?").map { line ->
             val f = File(ctx.cacheDir, "t.wav"); val done = CountDownLatch(1)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {

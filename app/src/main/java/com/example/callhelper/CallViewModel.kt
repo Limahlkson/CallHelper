@@ -18,6 +18,7 @@ import android.telecom.TelecomManager
 import android.telephony.PhoneNumberUtils
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -31,14 +32,30 @@ import kotlinx.coroutines.launch
 class CallViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private fun savedLang(key: String, default: Lang) = LANGUAGES.firstOrNull { it.ml == prefs.getString(key, null) } ?: default
-    var mine by mutableStateOf(savedLang("mine", LANGUAGES[0])); private set
-    var theirs by mutableStateOf(savedLang("theirs", LANGUAGES[1])); private set
+    var mine by mutableStateOf(savedLang("mine", ENGLISH)); private set
+    var theirs by mutableStateOf(savedLang("theirs", GERMAN)); private set
     var scenarioIndex by mutableStateOf(0); private set
     var customGoal by mutableStateOf("")
     var draft by mutableStateOf("")
     var status by mutableStateOf("")
     var preparing by mutableStateOf(false); private set
     var listening by mutableStateOf(false); private set
+    /** The user is speaking their own language to be translated. */
+    var talking by mutableStateOf(false); private set
+    private var talkJob: Job? = null
+    private var talkRecognizer: SpeechRecognizer? = null
+
+    /** Show translations spelled the way they sound. */
+    var sounds by mutableStateOf(prefs.getBoolean("sounds", true)); private set
+    @JvmName("changeSounds") fun setSounds(on: Boolean) { sounds = on; prefs.edit().putBoolean("sounds", on).apply() }
+
+    // Language packs
+    var languagesOpen by mutableStateOf(false); private set
+    var pickingMine by mutableStateOf(false); private set
+    var packs by mutableStateOf(setOf("en")); private set
+    var speechPacks by mutableStateOf(setOf<String>()); private set
+    val packProgress = mutableStateMapOf<String, String>()
+    var packError by mutableStateOf(""); private set
     var partial by mutableStateOf(""); private set
     var busy by mutableStateOf(false); private set
     var keyStatus by mutableStateOf(""); private set
@@ -110,6 +127,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         })
         hasKey = keys.load().isNotBlank()
         prepare()
+        refreshPacks()
     }
 
     private fun unmuteSoon() { viewModelScope.launch { delay(250); if (tts?.isSpeaking != true) ear.muted = false } }
@@ -124,7 +142,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     fun retry() = prepare()
 
     fun newCall() {
-        hintJob?.cancel(); stopListening(); tts?.stop()
+        hintJob?.cancel(); stopListening(); stopTalking(); tts?.stop()
         bubbles.clear(); hints.clear(); usedEnglish.clear(); draft = ""; lastSaid = null
         talkId = 0L; talkName = ""; talkNumber = ""
         prepare()
@@ -132,7 +150,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun prepare() {
         loadJob?.cancel()
-        phrases.clear()
+        phrases.clear(); englishOf.clear()
         loadJob = viewModelScope.launch {
             preparing = true; translationReady = false; status = ""
             try {
@@ -141,7 +159,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 translator.translate("Hello", mine, theirs) // fetch both directions before the call starts
                 translator.translate("Hello", theirs, mine)
                 translationReady = true
-                if (CallEarService.on) prepareEar()
+                refreshPacks()
+                if (CallEarService.on) { if (ear.hasModel(mine)) prepareEar(mine); if (ear.hasModel(theirs)) prepareEar(theirs) }
                 preparing = false
             } catch (e: CancellationException) {
                 throw e
@@ -152,16 +171,52 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Gets the offline speech recogniser for THEIR language. Returns false if it could not. */
-    suspend fun prepareEar(): Boolean = try {
-        val l = theirs
-        if (!ear.isDownloaded(l)) info = "Downloading ${l.name} speech recognition…"
-        ear.prepare(l) { pct -> viewModelScope.launch { info = if (pct < 100) "Downloading ${l.name} speech recognition: $pct%" else "" } }
-        info = ""; true
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        info = ""; status = "Could not download ${theirs.name} speech recognition. Check your internet and try again."; false
+    /** Gets the offline speech recogniser for [l]. Returns false if it could not. */
+    suspend fun prepareEar(l: Lang = theirs): Boolean {
+        if (!ear.hasModel(l)) { status = "${l.name} speech can't be recognised during calls. Type instead, or ask if they speak English."; return false }
+        return try {
+            if (!ear.isDownloaded(l)) info = "Downloading ${l.name} speech recognition…"
+            ear.prepare(l) { pct -> viewModelScope.launch { info = if (pct < 100) "Downloading ${l.name} speech recognition: $pct%" else "" } }
+            info = ""; refreshPacks(); true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            info = ""; status = "Could not download ${l.name} speech recognition. Check your internet and try again."; false
+        }
+    }
+
+    /** For the setup helper: speech for both sides. */
+    suspend fun prepareSpeech() { if (!ear.ready(mine) && !prepareEar(mine)) return; if (ear.hasModel(theirs)) prepareEar(theirs) }
+
+    fun openLanguages(forMine: Boolean) { pickingMine = forMine; packError = ""; languagesOpen = true }
+    fun closeLanguages() { languagesOpen = false }
+    fun refreshPacks() {
+        viewModelScope.launch {
+            speechPacks = LANGUAGES.filter { ear.isDownloaded(it) }.map { it.ml }.toSet()
+            runCatching { packs = Packs.downloaded() }
+        }
+    }
+    fun useLanguage(l: Lang) { languagesOpen = false; if (pickingMine) pickMine(l) else pickTheirs(l) }
+    fun downloadLanguage(l: Lang) {
+        if (l.ml in packProgress) return
+        packProgress[l.ml] = "Downloading translation…"; packError = ""
+        viewModelScope.launch {
+            try {
+                Packs.download(l.ml)
+                if (!ear.ready(l)) {
+                    packProgress[l.ml] = "Waiting to download speech…"
+                    ear.fetch(l) { pct -> viewModelScope.launch { if (l.ml in packProgress) packProgress[l.ml] = "Downloading speech: $pct%" } }
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { packError = "Could not download ${l.name}. Check your internet and try again."
+            } finally { packProgress.remove(l.ml); refreshPacks() }
+        }
+    }
+    fun deleteLanguage(l: Lang) {
+        viewModelScope.launch {
+            runCatching { Packs.delete(l.ml); ear.delete(l) }.onFailure { packError = "Could not delete ${l.name}." }
+            refreshPacks()
+        }
     }
 
     private suspend fun localise(p: Phrase): Phrase {
@@ -179,24 +234,26 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Say something written in MY language: translate it, show it, speak it to the other person. */
     fun say(text: String) {
+        viewModelScope.launch { sayNow(text) }
+    }
+
+    private suspend fun sayNow(text: String) {
         val clean = text.trim()
         if (clean.isBlank() || busy) return
         englishOf[clean]?.let { usedEnglish.add(it) }
         usedEnglish.add(INTRO.text) // no point introducing the app halfway through
-        viewModelScope.launch {
-            busy = true; status = ""
-            try {
-                val out = translator.translate(clean, mine, theirs)
-                addLine(Bubble(true, clean, out, theirs.name))
-                draft = ""; lastSaid = out; lastSaidAt = System.currentTimeMillis()
-                speak(out)
-                refreshHints(heard = null)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                status = "Could not translate that. Check your internet if this is the first use."
-            } finally { busy = false }
-        }
+        busy = true; status = ""
+        try {
+            val out = translator.translate(clean, mine, theirs)
+            addLine(Bubble(true, clean, out, theirs.name))
+            draft = ""; lastSaid = out; lastSaidAt = System.currentTimeMillis()
+            speak(out)
+            refreshHints(heard = null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            status = "Could not translate that. Check your internet if this is the first use."
+        } finally { busy = false }
     }
 
     /** Shows a line and saves the talk so far, so nothing is lost if the app closes mid-call. */
@@ -232,29 +289,30 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         if (call && !CallEarService.on) { askSetup = true; return }
         // Google's recogniser is muted during calls, and missing on some phones: use our own instead.
         if (call || !SpeechRecognizer.isRecognitionAvailable(ctx)) { listenWithEar(call); return }
-        tts?.stop()
+        tts?.stop(); stopTalking()
         recognizer?.destroy()
-        status = ""; partial = ""
-        val r = SpeechRecognizer.createSpeechRecognizer(ctx)
-        recognizer = r
+        status = ""; partial = ""; listening = true
+        recognizer = phoneRecogniser(theirs) { heard ->
+            listening = false; partial = ""
+            if (heard.isNullOrBlank()) { if (status.isBlank()) status = "Didn't catch that. Tap Listen again." } else onHeard(heard)
+        }
+    }
+
+    /** The phone's own recogniser: one sentence, best quality, but Android mutes it during calls. */
+    private fun phoneRecogniser(lang: Lang, onResult: (String?) -> Unit): SpeechRecognizer {
+        val r = SpeechRecognizer.createSpeechRecognizer(getApplication())
+        fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onResults(results: Bundle?) {
-                listening = false; partial = ""
-                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (heard.isNullOrBlank()) status = "Didn't catch that. Tap Listen again." else onHeard(heard)
-            }
+            override fun onResults(results: Bundle?) = onResult(first(results))
             override fun onError(error: Int) {
-                listening = false; partial = ""
-                status = when (error) {
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech recognition needs internet right now."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is needed."
-                    12, 13 -> "${theirs.name} speech is not installed on this phone. Add it in the Google app's voice settings."
-                    else -> "Didn't catch that. Tap Listen again."
+                when (error) {
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> status = "Speech recognition needs internet right now."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> status = "Microphone permission is needed."
+                    12, 13 -> status = "${lang.name} speech is not installed on this phone. Add it in the Google app's voice settings."
                 }
+                onResult(null)
             }
-            override fun onPartialResults(p: Bundle?) {
-                partial = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            }
+            override fun onPartialResults(p: Bundle?) { partial = first(p).orEmpty() }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -262,21 +320,86 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        listening = true
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, theirs.tag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.tag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         })
+        return r
     }
 
-    private fun listenWithEar(call: Boolean) {
+    /** Talk mode: the user speaks, the app says it in the other language, then listens to them again. */
+    fun talk() {
+        val call = inCall()
+        if (call && !CallEarService.on) { askSetup = true; return }
+        tts?.stop(); stopListening(); talkJob?.cancel()
+        status = ""; partial = ""; talking = true
+        if (call || !SpeechRecognizer.isRecognitionAvailable(getApplication())) {
+            talkJob = viewModelScope.launch { talkWithEar(call) }
+        } else {
+            talkRecognizer?.destroy()
+            talkRecognizer = phoneRecogniser(mine) { said -> talkJob = viewModelScope.launch { finishTalk(said.orEmpty(), call = false) } }
+        }
+    }
+
+    /** The user tapped Done: use what was said so far. */
+    fun doneTalking() { if (talkRecognizer != null) talkRecognizer?.stopListening() else talking = false }
+
+    private fun stopTalking() {
+        if (!talking) return
+        talking = false; talkJob?.cancel(); talkRecognizer?.destroy(); talkRecognizer = null; ear.stop(); partial = ""; level = 0f
+    }
+
+    private suspend fun talkWithEar(call: Boolean) {
+        if (!prepareEar(mine)) { talking = false; return }
+        val said = StringBuilder(); var open = ""
+        val began = System.currentTimeMillis(); var last = began
+        ear.muted = false
+        ear.start(object : Ear.Listener {
+            private fun ui(block: () -> Unit) { viewModelScope.launch(Dispatchers.Main) { block() } }
+            override fun onPartial(text: String) = ui { open = text; if (text.isNotBlank()) last = System.currentTimeMillis(); if (talking) partial = "$said $text".trim() }
+            override fun onHeard(text: String) = ui { said.append(' ').append(text); open = ""; last = System.currentTimeMillis() }
+            override fun onLevel(peak: Int, silenced: Boolean) = ui { lastPeak = peak; lastSilenced = silenced; if (talking) level = (peak / 12000f).coerceAtMost(1f) }
+            override fun onFailed(reason: String) = ui { status = "Could not listen: $reason."; talking = false }
+        })
+        // A sentence is over after a short pause; give up if nothing is said at all.
+        while (talking) {
+            delay(150)
+            val now = System.currentTimeMillis()
+            if (said.isNotBlank() && open.isBlank() && now - last > 1300) break
+            if (said.isBlank() && open.isBlank() && now - began > 12_000) break
+        }
+        ear.stop(); delay(200) // the last words arrive just after stopping
+        finishTalk(said.toString(), call)
+    }
+
+    private suspend fun finishTalk(raw: String, call: Boolean) {
+        talkRecognizer?.destroy(); talkRecognizer = null
+        talking = false; partial = ""; level = 0f
+        val text = tidy(raw)
+        if (text.isBlank()) { if (status.isBlank()) status = "Didn't catch that. Tap Talk again." }
+        else sayNow(text)
+        if (call) { if (inCall()) listenWithEar(call = true, afterTalk = true) }
+        else if (text.isNotBlank()) {
+            delay(400); while (tts?.isSpeaking == true) delay(200) // let the app finish speaking first
+            if (!talking && !listening) listen()
+        }
+    }
+
+    private fun tidy(raw: String): String {
+        val t = raw.trim().replace(Regex("\\s+"), " ")
+        return (if (mine == ENGLISH) t.replace(Regex("\\bi\\b"), "I") else t).replaceFirstChar { it.uppercase() }
+    }
+
+    private fun listenWithEar(call: Boolean, afterTalk: Boolean = false) {
         earJob?.cancel()
-        tts?.stop(); status = ""; partial = ""; listening = true
+        stopTalking()
+        if (!afterTalk) { tts?.stop(); status = "" } // after Talk the app is still speaking: let it finish
+        partial = ""; listening = true
         earJob = viewModelScope.launch {
             if (!prepareEar()) { listening = false; return@launch }
             var quietSince = System.currentTimeMillis()
-            ear.muted = false
+            if (!afterTalk || tts?.isSpeaking != true) ear.muted = false
             ear.start(object : Ear.Listener {
                 private fun ui(block: () -> Unit) { viewModelScope.launch(Dispatchers.Main) { if (listening) block() } }
                 override fun onPartial(text: String) = ui { partial = text }
@@ -356,7 +479,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     fun testVoice() { viewModelScope.launch { runCatching { speak(translator.translate("Hello, I would like to book a table.", ENGLISH, theirs)) } } }
 
     fun testMic() {
-        if (micTesting || listening) return
+        if (micTesting || listening || talking) return
         viewModelScope.launch {
             if (!prepareEar()) return@launch
             micTesting = true; micHeard = false; ear.muted = false
@@ -485,7 +608,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     /** Polled while the app is on screen. */
     fun refreshCall() {
         val now = inCall()
-        if (onCall && !now && listening) { stopListening(); status = "" }
+        if (onCall && !now) { if (listening) stopListening(); stopTalking(); status = "" }
         onCall = now
     }
 
@@ -510,7 +633,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearKeyStatus() { keyStatus = "" }
 
-    override fun onCleared() { recognizer?.destroy(); ear.close(); tts?.shutdown(); translator.close() }
+    override fun onCleared() { recognizer?.destroy(); talkRecognizer?.destroy(); ear.close(); tts?.shutdown(); translator.close() }
 
     private companion object {
         const val QUIET = "I can't hear anything. Turn on speaker in the call and turn it up."

@@ -75,20 +75,22 @@ fun SetupScreen(vm: CallViewModel) {
     BackHandler { vm.finishSetup() }
 
     val steps = remember(tick, denied, vm.mine, vm.theirs, vm.preparing, vm.info, vm.micTesting, vm.micHeard, vm.level, vm.phonePrepDone, vm.triedAccessibility, CallEarService.on) {
-        val speech = vm.ear.isDownloaded(vm.theirs)
+        val speech = vm.ear.ready(vm.mine) && vm.ear.ready(vm.theirs)
+        val missing = listOf(vm.mine, vm.theirs).filterNot { vm.ear.ready(it) }
         val battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
         listOfNotNull(
             Step("Languages and downloads", vm.translationReady && speech) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LangPicker("I speak", vm.mine, Modifier.weight(1f)) { vm.pickMine(it) }
-                    LangPicker("They speak", vm.theirs, Modifier.weight(1f)) { vm.pickTheirs(it) }
+                    LangPicker(vm, true, Modifier.weight(1f))
+                    LangPicker(vm, false, Modifier.weight(1f))
                 }
                 Text(if (vm.translationReady) "Translation: ready" else if (vm.preparing) "Translation: downloading…" else "Translation: not downloaded")
-                Text(if (speech) "${vm.theirs.name} speech: ready" else vm.info.ifBlank { "${vm.theirs.name} speech: not downloaded (about 45 MB)" })
+                Text(if (speech) "Speech: ready" else vm.info.ifBlank { "${missing.joinToString(" and ") { it.name }} speech: not downloaded (${missing.sumOf { SPEECH_MODELS.getValue(it.ml).second }} MB)" })
+                if (!vm.ear.hasModel(vm.theirs)) Text("${vm.theirs.name} can be translated, but not heard during calls.", color = MaterialTheme.colorScheme.error)
                 if (vm.preparing || (!speech && vm.info.isNotBlank())) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if (!speech || !vm.translationReady) Button(onClick = {
                     if (!vm.translationReady) vm.retry()
-                    scope.launch { vm.prepareEar() }
+                    scope.launch { vm.prepareSpeech() }
                 }) { Text("Download") }
             },
             Step("Microphone", ctx.allowed(Manifest.permission.RECORD_AUDIO)) {
@@ -158,7 +160,7 @@ fun SetupScreen(vm: CallViewModel) {
             Step("Microphone test", vm.micHeard, optional = true) {
                 Text(if (vm.micHeard) "It heard you." else if (vm.micTesting) "Say something now…" else "Tap Test and say something. The bar should move.")
                 if (vm.micTesting) LinearProgressIndicator({ vm.level }, Modifier.fillMaxWidth())
-                else Button(onClick = { vm.testMic() }, enabled = speech && ctx.allowed(Manifest.permission.RECORD_AUDIO)) { Text("Test") }
+                else Button(onClick = { vm.testMic() }, enabled = vm.ear.isDownloaded(vm.theirs) && ctx.allowed(Manifest.permission.RECORD_AUDIO)) { Text("Test") }
             },
         )
     }

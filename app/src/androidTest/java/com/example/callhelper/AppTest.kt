@@ -112,6 +112,48 @@ class AppTest {
         rule.onNodeWithTag("listen").assertIsDisplayed()
     }
 
+    @Test fun pronunciationShownAndCanBeSwitchedOff() {
+        rule.runOnUiThread { vm.newCall() }
+        rule.waitUntil(60_000) { !vm.preparing }
+        rule.runOnUiThread { vm.say("Hello, I would like to book a table.") }
+        rule.waitUntil(30_000) { vm.bubbles.size == 1 }
+        rule.onNodeWithTag("like", useUnmergedTree = true).assertTextEquals("HAH-loh, ikh MERKH-tuh EYE-nen tish BOO-khen.")
+        shot("12_say_it_like")
+        rule.onNodeWithTag("menu").performClick()
+        rule.onNodeWithText("Say it like: on").performClick()
+        shot("13_say_it_like_settings")
+        rule.onNodeWithTag("soundsSwitch").performClick()
+        rule.onNodeWithText("Close").performClick()
+        rule.onNodeWithTag("like", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnUiThread { vm.setSounds(true); vm.newCall() }
+    }
+
+    @Test fun downloadUseAndDeleteALanguage() {
+        rule.onNodeWithTag("menu").performClick()
+        rule.onNodeWithText("Languages").performClick()
+        shot("14_languages")
+        rule.onNodeWithTag("langSearch").performTextInput("Spanish")
+        rule.onNodeWithText("Download").performClick()
+        rule.waitUntil(200_000) { "es" in vm.packs && "es" in vm.speechPacks && vm.packProgress.isEmpty() }
+        rule.onNodeWithText("Use").performClick()
+        rule.waitUntil(60_000) { !vm.preparing && vm.phrases.isNotEmpty() }
+        assertEquals("Spanish", vm.theirs.name)
+        rule.runOnUiThread { vm.say("A table for four people, please.") }
+        rule.waitUntil(30_000) { vm.bubbles.size == 1 }
+        Log.i("CallHelperTest", "SPANISH ${vm.bubbles[0].translated} -> ${Phonetic.of(vm.bubbles[0].translated, "es")}")
+        shot("15_spanish")
+        rule.runOnUiThread { vm.pickTheirs(GERMAN); vm.deleteLanguage(lang("es")) }
+        rule.waitUntil(30_000) { "es" !in vm.packs && "es" !in vm.speechPacks }
+    }
+
+    @Test fun talkButtonDoesNotCrash() {
+        rule.onNodeWithTag("talk").performClick()
+        Thread.sleep(1500)
+        assertTrue(vm.talking || vm.status.isNotBlank())
+        shot("16_talk")
+        rule.waitUntil(30_000) { !vm.talking }
+    }
+
     @Test fun previousTalksSavedScrolledAndCalledAgain() {
         rule.runOnUiThread { vm.deleteAllTalks(); vm.newCall() }
         rule.waitUntil(60_000) { !vm.preparing }

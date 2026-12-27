@@ -93,7 +93,7 @@ fun HistoryScreen(vm: CallViewModel) {
         } else {
             Text(listOf(talk.whenText, talk.number.takeIf { it.isNotBlank() && it != talk.title }).filterNotNull().joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(talk.lines) { BubbleView(it, null) }
+                items(talk.lines) { BubbleView(it, vm.sounds && talk.mine == ENGLISH.name, null) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { val id = talk.id; confirm = { openId = null; vm.deleteTalk(id) } }) { Text("Delete") }
