@@ -27,11 +27,14 @@ data class Scenario(val title: String, val goal: String, val phrases: List<Phras
 private fun say(t: String) = Phrase(t)
 private fun fill(t: String) = Phrase(t, fill = true)
 
+val INTRO = say("Hello, I am using a translation app for this call. Is that okay?")
+
 /** Phrases are written in English and translated on the phone into the user's language. */
 val SCENARIOS = listOf(
     Scenario(
         "Book a table", "Book a table at a restaurant",
         listOf(
+            INTRO,
             say("Hello, I would like to book a table."),
             fill("A table for … people, please."),
             fill("For today at … o'clock, please."),
@@ -44,6 +47,7 @@ val SCENARIOS = listOf(
     Scenario(
         "Doctor", "Book a doctor's appointment",
         listOf(
+            INTRO,
             say("Hello, I would like to make an appointment with the doctor."),
             fill("My problem is: …"),
             say("It is not an emergency, but I would like to be seen soon."),
@@ -57,6 +61,7 @@ val SCENARIOS = listOf(
     Scenario(
         "Enquiry", "Ask for information",
         listOf(
+            INTRO,
             say("Hello, I have a question, please."),
             say("What are your opening hours?"),
             say("How much does it cost?"),
@@ -68,6 +73,7 @@ val SCENARIOS = listOf(
     Scenario(
         "Custom", "Custom request",
         listOf(
+            INTRO,
             say("Hello, I am calling with a request."),
             say("Yes, please."),
             say("No, thank you."),

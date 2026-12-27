@@ -31,7 +31,7 @@ class AppTest {
 
     @Test fun bookATableConversation() {
         shot("1_start")
-        rule.onAllNodesWithTag("phrase")[0].performClick()
+        rule.onNode(hasText("Hello, I would like to book a table.") and hasClickAction()).performScrollTo().performClick()
         rule.waitUntil(30_000) { vm.bubbles.size == 1 && vm.hints.isNotEmpty() }
         val said = vm.bubbles[0]
         Log.i("CallHelperTest", "SAID ${said.original} -> ${said.translated} | ttsReady=${vm.ttsReady} status='${vm.status}'")
@@ -91,6 +91,13 @@ class AppTest {
         rule.waitForIdle()
         assertEquals("", KeyStorage(rule.activity).load())
         assertFalse(vm.hasKey)
+    }
+
+    @Test fun callSetupScreen() {
+        rule.onNodeWithTag("menu").performClick()
+        rule.onNodeWithText("Use for calls on this phone").performClick()
+        rule.onNodeWithText("Open Accessibility").assertIsDisplayed()
+        shot("7_call_setup")
     }
 
     @Test fun listenButtonDoesNotCrash() {

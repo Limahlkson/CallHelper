@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class CallViewModel(app: Application) : AndroidViewModel(app) {
@@ -33,6 +36,13 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     var keyStatus by mutableStateOf(""); private set
     var hasKey by mutableStateOf(false); private set
 
+    /** Microphone level 0..1 while our own recogniser is running. */
+    var level by mutableStateOf(0f); private set
+    var info by mutableStateOf(""); private set
+    var askSetup by mutableStateOf(false)
+    internal var lastSilenced = false; private set
+    internal var lastPeak = 0; private set
+
     val bubbles = mutableStateListOf<Bubble>()
     val hints = mutableStateListOf<Phrase>()
     val phrases = mutableStateListOf<Phrase>()
@@ -40,6 +50,10 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     val scenario get() = SCENARIOS[scenarioIndex]
 
     internal val keys = KeyStorage(app)
+    internal val ear = Ear(app)
+    private var earJob: Job? = null
+    private var lastSaid: String? = null
+    private var lastSaidAt = 0L
     private val translator = OfflineTranslator()
     private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var tts: TextToSpeech? = null
@@ -53,9 +67,19 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         tts = TextToSpeech(app) { ttsReady = it == TextToSpeech.SUCCESS }
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) { ear.muted = true }
+            override fun onDone(id: String?) = unmuteSoon()
+            override fun onStop(id: String?, interrupted: Boolean) = unmuteSoon()
+            @Deprecated("Deprecated in Java") override fun onError(id: String?) = unmuteSoon()
+        })
         hasKey = keys.load().isNotBlank()
         prepare()
     }
+
+    private fun unmuteSoon() { viewModelScope.launch { delay(250); if (tts?.isSpeaking != true) ear.muted = false } }
+
+    fun inCall() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
 
     fun pickScenario(i: Int) { scenarioIndex = i; newCall() }
     fun pickMine(l: Lang) { if (l == theirs) theirs = mine; mine = l; newCall() }
@@ -64,7 +88,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newCall() {
         hintJob?.cancel(); stopListening(); tts?.stop()
-        bubbles.clear(); hints.clear(); usedEnglish.clear(); draft = ""
+        bubbles.clear(); hints.clear(); usedEnglish.clear(); draft = ""; lastSaid = null
         prepare()
     }
 
@@ -78,6 +102,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 phrases.clear(); phrases.addAll(out)
                 translator.translate("Hello", mine, theirs) // fetch both directions before the call starts
                 translator.translate("Hello", theirs, mine)
+                if (CallEarService.on) prepareEar()
                 preparing = false
             } catch (e: CancellationException) {
                 throw e
@@ -86,6 +111,18 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 status = "Could not download the ${mine.name} / ${theirs.name} language packs. Check your internet, then tap New call."
             }
         }
+    }
+
+    /** Gets the offline speech recogniser for THEIR language. Returns false if it could not. */
+    suspend fun prepareEar(): Boolean = try {
+        val l = theirs
+        if (!ear.isDownloaded(l)) info = "Downloading ${l.name} speech recognition…"
+        ear.prepare(l) { pct -> viewModelScope.launch { info = if (pct < 100) "Downloading ${l.name} speech recognition: $pct%" else "" } }
+        info = ""; true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        info = ""; status = "Could not download ${theirs.name} speech recognition. Check your internet and try again."; false
     }
 
     private suspend fun localise(p: Phrase): Phrase {
@@ -111,7 +148,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val out = translator.translate(clean, mine, theirs)
                 bubbles.add(Bubble(true, clean, out, theirs.name))
-                draft = ""
+                draft = ""; lastSaid = out; lastSaidAt = System.currentTimeMillis()
                 speak(out)
                 refreshHints(heard = null)
             } catch (e: CancellationException) {
@@ -126,14 +163,10 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     fun listen() {
         val ctx = getApplication<Application>()
-        if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) {
-            status = "This phone is on a call, and Android mutes the microphone for other apps during a call. Make the call on another phone, on speaker, next to this one."
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
-            status = "This phone has no speech recognition. Install or enable the Google app."
-            return
-        }
+        val call = inCall()
+        if (call && !CallEarService.on) { askSetup = true; return }
+        // Google's recogniser is muted during calls, and missing on some phones: use our own instead.
+        if (call || !SpeechRecognizer.isRecognitionAvailable(ctx)) { listenWithEar(call); return }
         tts?.stop()
         recognizer?.destroy()
         status = ""; partial = ""
@@ -172,7 +205,39 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    fun stopListening() { recognizer?.stopListening(); listening = false }
+    private fun listenWithEar(call: Boolean) {
+        earJob?.cancel()
+        tts?.stop(); status = ""; partial = ""; listening = true
+        earJob = viewModelScope.launch {
+            if (!prepareEar()) { listening = false; return@launch }
+            var quietSince = System.currentTimeMillis()
+            ear.muted = false
+            ear.start(object : Ear.Listener {
+                private fun ui(block: () -> Unit) { viewModelScope.launch(Dispatchers.Main) { if (listening) block() } }
+                override fun onPartial(text: String) = ui { partial = text }
+                override fun onHeard(text: String) = ui {
+                    partial = ""
+                    val own = System.currentTimeMillis() - lastSaidAt < 25_000 && isOwnVoice(text, lastSaid)
+                    if (!own) this@CallViewModel.onHeard(text)
+                }
+                override fun onLevel(peak: Int, silenced: Boolean) = ui {
+                    lastPeak = peak; lastSilenced = silenced
+                    level = (peak / 12000f).coerceAtMost(1f)
+                    val now = System.currentTimeMillis()
+                    if (peak > 150 && !silenced) { quietSince = now; if (status == QUIET) status = "" }
+                    else if (now - quietSince > 6000 && !ear.muted) status = QUIET
+                }
+                override fun onFailed(reason: String) = ui { listening = false; status = "Listening stopped: $reason." }
+            })
+            if (call) info = "Listening to the call. Keep speaker on and this app open."
+        }
+    }
+
+    fun stopListening() {
+        recognizer?.stopListening()
+        earJob?.cancel(); ear.stop()
+        listening = false; partial = ""; level = 0f; info = ""
+    }
 
     /** The other person said [heard] in THEIR language. */
     internal fun onHeard(heard: String) {
@@ -214,6 +279,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             status = "No ${theirs.name} voice installed. Read it out loud, or add the voice in Android's text-to-speech settings."
             return
         }
+        ear.muted = true
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "say")
     }
 
@@ -231,5 +297,9 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearKeyStatus() { keyStatus = "" }
 
-    override fun onCleared() { recognizer?.destroy(); tts?.shutdown(); translator.close() }
+    override fun onCleared() { recognizer?.destroy(); ear.close(); tts?.shutdown(); translator.close() }
+
+    private companion object {
+        const val QUIET = "I can't hear anything. Turn on speaker in the call and turn the volume up. If the bar below never moves, this phone is blocking the microphone."
+    }
 }

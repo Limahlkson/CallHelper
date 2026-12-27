@@ -12,9 +12,18 @@ sleep 20
 adb logcat -c
 $RUN -e class $PKG.AppTest $PKG.test/androidx.test.runner.AndroidJUnitRunner | tee out/tests.txt
 adb emu gsm call 5551234; sleep 4; adb shell input keyevent KEYCODE_CALL; sleep 4
+(
+  for i in $(seq 1 150); do adb logcat -d -s CallHelperTest | grep -q WAITING_FOR_SERVICE && break; sleep 1; done
+  adb shell settings put secure enabled_accessibility_services $PKG/$PKG.CallEarService
+  adb shell settings put secure accessibility_enabled 1
+  for i in $(seq 1 90); do adb logcat -d -s CallHelperTest | grep -q SCREENSHOT_NOW && break; sleep 1; done
+  mkdir -p out/screens; adb exec-out screencap -p > out/screens/8_during_call.png
+) &
 $RUN -e class $PKG.InCallTest $PKG.test/androidx.test.runner.AndroidJUnitRunner | tee out/incall.txt
+wait
 adb emu gsm cancel 5551234
 adb logcat -d -s CallHelperTest AndroidRuntime:E > out/log.txt
-adb pull /sdcard/Android/data/$PKG/files out/screens || true
+adb pull /sdcard/Android/data/$PKG/files/. out/screens || true
+for m in en-us-0.15 de-0.15 es-0.42 fr-0.22 it-0.22 pt-0.3 pl-0.22 tr-0.3; do echo "model $m HTTP $(curl -sIo /dev/null -w "%{http_code}" https://alphacephei.com/vosk/models/vosk-model-small-$m.zip)"; done | tee out/models.txt
 cat out/log.txt
-grep -q "^OK (" out/tests.txt && ! grep -q "FAILURES" out/incall.txt
+grep -q "^OK (" out/tests.txt && grep -q "^OK (" out/incall.txt
