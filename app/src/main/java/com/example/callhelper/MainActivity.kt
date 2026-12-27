@@ -55,11 +55,13 @@ private fun Screen(vm: CallViewModel) {
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
-    LaunchedEffect(vm.bubbles.size) { if (vm.bubbles.isNotEmpty()) list.animateScrollToItem(vm.bubbles.lastIndex) }
+    LaunchedEffect(vm.bubbles.size) { if (vm.bubbles.isNotEmpty()) list.scrollToItem(0) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // With the keyboard open there is little room: keep only the conversation, text box and buttons.
     val roomy = maxHeight > 600.dp
+    // Once talking, the set-up rows make way for the conversation. New call brings them back.
+    val setup = roomy && vm.bubbles.isEmpty()
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Call Helper", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -79,18 +81,18 @@ private fun Screen(vm: CallViewModel) {
             }
         }
 
-        if (roomy) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (setup) Row(verticalAlignment = Alignment.CenterVertically) {
             LangPicker("I speak", vm.mine, Modifier.weight(1f)) { vm.pickMine(it) }
             TextButton(onClick = { vm.swapLanguages() }) { Text("Swap") }
             LangPicker("They speak", vm.theirs, Modifier.weight(1f)) { vm.pickTheirs(it) }
         }
 
-        if (roomy) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (setup) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SCENARIOS.forEachIndexed { i, s ->
                 FilterChip(selected = vm.scenarioIndex == i, onClick = { vm.pickScenario(i) }, label = { Text(s.title) })
             }
         }
-        if (vm.scenario.title == "Custom") {
+        if (setup && vm.scenario.title == "Custom") {
             OutlinedTextField(
                 vm.customGoal, { vm.customGoal = it }, Modifier.fillMaxWidth(),
                 label = { Text("What is this call about?") }, singleLine = true,
@@ -106,7 +108,9 @@ private fun Screen(vm: CallViewModel) {
             Text(vm.status, Modifier.testTag("status"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
 
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = vm.bubbles.isNotEmpty(), verticalArrangement = if (vm.bubbles.isEmpty()) Arrangement.Top else Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
+            // Newest at the bottom, always in view.
+            if (vm.partial.isNotBlank()) item { Text("${vm.partial}…", style = MaterialTheme.typography.bodyMedium) }
             if (vm.bubbles.isEmpty()) item {
                 Text(
                     if (CallEarService.on) "Start the call, turn on speaker, then come back here and tap Listen. Tap a phrase to translate it, and read it aloud if they can't hear the app."
@@ -114,8 +118,7 @@ private fun Screen(vm: CallViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            items(vm.bubbles) { b -> BubbleView(b) { vm.repeatAloud(b) } }
-            if (vm.partial.isNotBlank()) item { Text("${vm.partial}…", style = MaterialTheme.typography.bodyMedium) }
+            items(vm.bubbles.reversed()) { b -> BubbleView(b) { vm.repeatAloud(b) } }
         }
 
         if (roomy && vm.hints.isNotEmpty()) {

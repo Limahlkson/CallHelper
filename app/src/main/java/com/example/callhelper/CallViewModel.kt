@@ -143,6 +143,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         val clean = text.trim()
         if (clean.isBlank() || busy) return
         englishOf[clean]?.let { usedEnglish.add(it) }
+        usedEnglish.add(INTRO.text) // no point introducing the app halfway through
         viewModelScope.launch {
             busy = true; status = ""
             try {
@@ -300,6 +301,6 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() { recognizer?.destroy(); ear.close(); tts?.shutdown(); translator.close() }
 
     private companion object {
-        const val QUIET = "I can't hear anything. Turn on speaker in the call and turn the volume up. If the bar below never moves, this phone is blocking the microphone."
+        const val QUIET = "I can't hear anything. Turn on speaker in the call and turn it up."
     }
 }

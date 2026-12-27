@@ -83,7 +83,8 @@ class InCallTest {
         log("INCALL service=on mode=${(ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode} micSilenced=${vm.lastSilenced} peak=${vm.lastPeak} status='${vm.status}'")
         assertFalse("still muted", vm.lastSilenced)
         a.runOnUiThread { vm.say("Hello, I would like to book a table."); vm.onHeard("für wie viele personen möchten sie reservieren") }
-        Thread.sleep(6000)
+        Thread.sleep(3000)
+        a.runOnUiThread { vm.say("Just for two people, please.") }; Thread.sleep(5000)
         log("SCREENSHOT_NOW"); Thread.sleep(4000)
         a.runOnUiThread { vm.stopListening() }
         assertTrue(vm.inCall())
