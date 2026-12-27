@@ -110,6 +110,7 @@ fun SetupScreen(vm: CallViewModel) {
                 else if (!vm.triedAccessibility || Build.VERSION.SDK_INT < 33) {
                     Text("Open Accessibility, tap Call Helper (it may be under Downloaded apps) and switch it on. You will come straight back here.")
                     if (Build.VERSION.SDK_INT >= 33) Text("If Android says Restricted setting, that is expected. Come back here and the next part appears.")
+                    Text("Android then warns about full control. It shows the same warning for every app of this kind. Call Helper is built so it cannot read your screen.")
                     Text("Do this before a call. Newer Android versions refuse it during one.")
                     Button(onClick = { ctx.openAccessibility(); vm.triedAccessibility = true }) { Text("Open Accessibility") }
                 } else {

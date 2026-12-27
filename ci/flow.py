@@ -16,15 +16,32 @@ def nodes():
 def match(ns, t): 
     r = re.compile(t, re.I)
     return [n for n in ns if r.fullmatch(n.get("text") or "") or r.fullmatch(n.get("content-desc") or "")]
+# Reading the UI tree makes Android switch accessibility services off for a moment, which is exactly what
+# is being tested. Once ours is on, read screenshots with OCR instead.
+OCR = False
+def ocr(png="/tmp/o.png"):
+    if png == "/tmp/o.png": open(png, "wb").write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    out = []
+    # second pass picks out white text on coloured buttons and turns it black
+    for mode in (["-threshold", "50%"], ["-threshold", "85%", "-negate", "-fill", "white", "-draw", "color 5,1200 floodfill"]):
+        subprocess.run(["convert", png, "-colorspace", "Gray", *mode, "/tmp/o2.png"])
+        lines = {}
+        for r in subprocess.run(["tesseract", "/tmp/o2.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout.splitlines()[1:]:
+            c = r.split("\t")
+            if len(c) == 12 and c[11].strip() and float(c[10]) > 30: lines.setdefault(tuple(c[1:5]), []).append((c[11], *map(int, c[6:10])))
+        for w in lines.values():
+            x1, y1 = min(i[1] for i in w), min(i[2] for i in w); x2, y2 = max(i[1]+i[3] for i in w), max(i[2]+i[4] for i in w)
+            out.append({"text": " ".join(i[0] for i in w), "bounds": f"[{x1},{y1}][{x2},{y2}]"})
+    return out
 def find(t, secs=20):
     end = time.time() + secs
     while True:
-        m = match(nodes(), t)
+        m = [n for n in ocr() if re.search(t, n["text"], re.I)] if OCR else match(nodes(), t)
         if m or time.time() > end: return m
         time.sleep(1)
 def tap(t, secs=20, last=False):
     m = find(t, secs)
-    if not m: shot("FAIL"); print("texts:", [n.get("text") for n in nodes() if n.get("text")]); sys.exit(f"FLOW FAIL: could not find '{t}'")
+    if not m: shot("FAIL"); print("texts:", [n.get("text") for n in (ocr() if OCR else nodes()) if n.get("text")]); sys.exit(f"FLOW FAIL: could not find '{t}'")
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", m[-1 if last else 0].get("bounds")))
     sh(f"input tap {(x1+x2)//2} {(y1+y2)//2}"); time.sleep(1.5)
 def top(): return (re.search(r"topResumedActivity=.*? (\S+/\S+)", sh("dumpsys activity activities")) or [0, "?"])[1]
@@ -39,6 +56,7 @@ def wait(f, secs):
     return True
 def op(): return sh(f"appops get {PKG} ACCESS_RESTRICTED_SETTINGS").strip()
 
+if __name__ != "__main__": raise ImportError("library use")
 # What Android does to an app installed from a downloaded file
 sh(f"appops set {PKG} ACCESS_RESTRICTED_SETTINGS deny")
 sh(f"am start -W -n {PKG}/.MainActivity")
@@ -61,6 +79,7 @@ sh(f"am start -n {PKG}/.MainActivity")
 tap("Open Accessibility"); need(bool(find("Downloaded apps")), "Accessibility page opened, not the old App info page"); tap("Call Helper"); shot("s8_service_page")
 tap("Use Call Helper"); shot("s9_android_confirm"); tap("Allow", 8, last=True)
 need(wait(lambda: PKG in top(), 10), "came straight back to the app after switching on")
+OCR = True
 need(bool(find("Everything it needs is ready.*", 30)), "all needed steps done"); shot("s10_done")
 tap("Start using Call Helper")
 
@@ -73,7 +92,7 @@ print("FLOW Google Maps installed:", "com.google.android.apps.maps" in sh("pm li
 
 # A real (simulated network) call from our dialler
 sh(f"am start -a android.intent.action.DIAL -d tel:5551234 -n {PKG}/.MainActivity")
-need(bool(find("5551234")), "number filled in, not dialled"); need("mCallState=0" in sh("dumpsys telephony.registry"), "nothing dialled by itself")
+need(bool(find("555.?1234")), "number filled in, not dialled"); need("mCallState=0" in sh("dumpsys telephony.registry"), "nothing dialled by itself")
 shot("d3_dialler"); tap("Call with speaker on")
 left = wait(lambda: PKG not in top(), 10); print("FLOW call screen appeared first:", left, top(), flush=True)
 need(wait(lambda: PKG in top(), 20), "Call Helper came back over the call screen")

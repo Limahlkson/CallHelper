@@ -81,6 +81,7 @@ class AppTest {
         assertEquals("German", vm.mine.name)
         Log.i("CallHelperTest", "GERMAN PHRASES ${vm.phrases.map { it.text }}")
         shot("5_german_user")
+        rule.runOnUiThread { vm.swapLanguages() } // the choice is remembered, so put it back
     }
 
     @Test fun apiKeyMenuSavesEncryptedAndCanBeRemoved() {
