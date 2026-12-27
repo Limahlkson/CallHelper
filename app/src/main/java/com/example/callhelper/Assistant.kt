@@ -33,18 +33,32 @@ data class AiStep(val say: String, val meaning: String, val ask: String, val don
 
 object Assistant {
     /** Always said first: people have a right to know that they are talking to a machine. */
-    fun introduction(d: Details) = "Hello, this is an automated assistant calling for ${d.name.ifBlank { "a customer" }}."
+    fun introduction(d: Details) = "Hello, this is an automated assistant. I am calling on behalf of ${d.name.ifBlank { "a customer" }}."
 
-    fun opening(d: Details, s: Scenario, custom: String): String {
-        val who = introduction(d)
+    /** Too important to leave to the translator, which turned "calling for Dave" into "calling Dave". */
+    private val INTRODUCTIONS = mapOf(
+        "de" to Pair("Hallo, hier spricht ein automatischer Assistent. Ich rufe im Auftrag von %s an.", "einem Kunden"),
+        "es" to Pair("Hola, soy un asistente automático. Llamo de parte de %s.", "un cliente"),
+        "fr" to Pair("Bonjour, je suis un assistant automatique. J'appelle de la part de %s.", "un client"),
+        "it" to Pair("Buongiorno, sono un assistente automatico. Chiamo per conto di %s.", "un cliente"),
+        "nl" to Pair("Hallo, ik ben een automatische assistent. Ik bel namens %s.", "een klant"),
+        "pt" to Pair("Olá, sou um assistente automático. Estou a ligar em nome de %s.", "um cliente"),
+        "tr" to Pair("Merhaba, ben otomatik bir asistanım. %s adına arıyorum.", "Bir müşteri"),
+        "en" to Pair("Hello, this is an automated assistant. I am calling on behalf of %s.", "a customer"),
+    )
+
+    /** The introduction in [l], or null when it has to be translated. */
+    fun introductionIn(l: Lang, d: Details): String? = INTRODUCTIONS[l.ml]?.let { (line, nobody) -> line.replace("%s", d.name.ifBlank { nobody }) }
+
+    /** What the call is about, said right after the introduction. */
+    fun request(d: Details, s: Scenario, custom: String): String {
         val whenText = listOf(d.day, d.time.takeIf { it.isNotBlank() }?.let { "at $it" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
-        val want = when (s.title) {
+        return when (s.title) {
             "Book a table" -> "I would like to book a table" + (if (d.people.isNotBlank()) " for ${d.people} people" else "") + (if (whenText.isNotBlank()) ", $whenText" else "") + "."
             "Doctor" -> "I would like to make an appointment with the doctor" + (if (whenText.isNotBlank()) ", $whenText" else "") + "."
             "Custom" -> custom.ifBlank { "Do you have a moment?" }
             else -> d.notes.ifBlank { "I have a question, please." }
         }
-        return "$who $want"
     }
 
     /** Works without internet: the answer to a common question, or null when the user has to decide. */

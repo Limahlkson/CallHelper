@@ -8,8 +8,9 @@ class AssistantTest {
     private fun reply(s: String, d: Details = this.d) = Assistant.builtInReply(s, d)?.text
 
     @Test fun saysItIsAMachineFirst() {
-        assertEquals("Hello, this is an automated assistant calling for Dave. I would like to book a table for 4 people, tomorrow at 7:30 pm.", Assistant.opening(d, SCENARIOS[0], ""))
-        assertTrue(Assistant.opening(Details(), SCENARIOS[3], "").startsWith("Hello, this is an automated assistant"))
+        assertEquals("Hallo, hier spricht ein automatischer Assistent. Ich rufe im Auftrag von Dave an.", Assistant.introductionIn(GERMAN, d))
+        assertEquals("Hello, this is an automated assistant. I am calling on behalf of a customer.", Assistant.introductionIn(ENGLISH, Details()))
+        assertEquals("I would like to book a table for 4 people, tomorrow at 7:30 pm.", Assistant.request(d, SCENARIOS[0], ""))
     }
     @Test fun answersFromDetails() {
         assertEquals("For 4 people, please.", reply("For how many people?"))

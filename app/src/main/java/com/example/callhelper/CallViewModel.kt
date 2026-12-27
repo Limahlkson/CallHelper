@@ -497,17 +497,17 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 val fixed = key.isBlank() || scenario.title == "Book a table" || scenario.title == "Doctor"
                 if (!aiOpened && fixed) { // introduces itself at once, always in the same words
                     aiOpened = true
-                    sayEnglish(Assistant.opening(details, scenario, customGoal))
+                    val (a, b) = introduction()
+                    val want = Assistant.request(details, scenario, customGoal)
+                    sayLine("$a ${translator.translate(want, ENGLISH, theirs)}", "$b ${translator.translate(want, ENGLISH, mine)}", ai = true)
                     return@launch
                 }
                 if (key.isNotBlank()) try {
                     val step = Assistant.next(key, details, goal(), mine, theirs, bubbles.toList(), aiNotes.toList())
-                    val intro = if (aiOpened) "" else Assistant.introduction(details)
+                    val intro = if (aiOpened) null else introduction()
                     aiOpened = true
-                    if (step.say.isNotBlank() || intro.isNotBlank()) {
-                        val a = if (intro.isBlank()) "" else translator.translate(intro, ENGLISH, theirs) + " "
-                        val b = if (intro.isBlank()) "" else translator.translate(intro, ENGLISH, mine) + " "
-                        sayLine(a + step.say, b + step.meaning, ai = true)
+                    if (step.say.isNotBlank() || intro != null) {
+                        sayLine(listOfNotNull(intro?.first, step.say).joinToString(" "), listOfNotNull(intro?.second, step.meaning).joinToString(" "), ai = true)
                     }
                     aiAsk = step.ask; aiDone = step.done
                     return@launch
@@ -520,6 +520,12 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) { status = "The AI could not answer. Tap an answer, or just say it."; refreshHints(heard)
             } finally { aiThinking = false }
         }
+    }
+
+    /** The AI's introduction: in their language, and in the user's. */
+    private suspend fun introduction(): Pair<String, String> {
+        val text = Assistant.introduction(details)
+        return Pair(Assistant.introductionIn(theirs, details) ?: translator.translate(text, ENGLISH, theirs), Assistant.introductionIn(mine, details) ?: translator.translate(text, ENGLISH, mine))
     }
 
     private suspend fun sayEnglish(text: String) = sayLine(translator.translate(text, ENGLISH, theirs), translator.translate(text, ENGLISH, mine), ai = true)
