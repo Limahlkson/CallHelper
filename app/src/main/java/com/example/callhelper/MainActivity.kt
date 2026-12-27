@@ -129,7 +129,8 @@ private fun Screen(vm: CallViewModel) {
             if (vm.partial.isNotBlank()) item { Text("${vm.partial}…", style = MaterialTheme.typography.bodyMedium) }
             if (vm.bubbles.isEmpty()) item {
                 Text(
-                    if (CallEarService.on) "Tap New call to dial or find a business on Google Maps. Then tap a phrase to translate it, and read it aloud if they can't hear the app. If you reach a menu (press 1 for…), use the keypad on the phone's own call screen."
+                    if (vm.onCall && CallEarService.on) "Tap a phrase below to say it in ${vm.theirs.name}. If they can't hear the app, read it aloud. For a menu (press 1 for…), use the keypad on the phone's own call screen."
+                    else if (CallEarService.on) "Tap New call to dial or find a business on Google Maps. Then tap a phrase to translate it, and read it aloud if they can't hear the app."
                     else "To use this during a call on this phone, open Menu and choose Setup helper. Or make the call on another phone, on speaker, next to this one.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
