@@ -1,0 +1,7 @@
+VOIP while listening to both:
+  session:217 -- source client=VOICE_COMMUNICATION, dev=1ch 16000Hz ENCODING_PCM_16BIT -- uid:10193 -- patch:27 -- pack:com.example.callhelper.test -- format client=1ch 16000Hz ENCODING_PCM_16BIT, dev=1ch 16000Hz ENCODING_PCM_16BIT -- silenced:false -- effects
+  session:225 -- source client=VOICE_RECOGNITION, dev=1ch 16000Hz ENCODING_PCM_16BIT -- uid:10192 -- patch:27 -- pack:com.example.callhelper -- format client=1ch 16000Hz ENCODING_PCM_16BIT, dev=1ch 16000Hz ENCODING_PCM_16BIT -- silenced:false -- effects client
+12-27 21:25:58:923 rec start riid:143 uid:10192 session:177 src:VOICE_RECOGNITION not silenced pack:com.example.callhelper
+12-27 21:30:01:444 rec update riid:183 uid:10193 session:217 src:VOICE_COMMUNICATION not silenced pack:com.example.callhelper.test
+12-27 21:30:10:439 rec start riid:191 uid:10192 session:225 src:VOICE_RECOGNITION not silenced pack:com.example.callhelper
+    topResumedActivity=ActivityRecord{ddd8b31 u0 com.example.callhelper/.MainActivity t38}

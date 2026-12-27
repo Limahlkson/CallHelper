@@ -1,0 +1,9 @@
+
+com.example.callhelper.AppTest:...............
+com.example.callhelper.WhoIsSpeakingTest:.
+
+Time: 347.923
+
+OK (16 tests)
+
+

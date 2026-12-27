@@ -1,0 +1,99 @@
+--------- beginning of main
+12-27 21:25:08.488  4865  4915 I CallHelperTest: SPANISH Una mesa para cuatro personas, por favor. -> OO-nah MEH-sah PAH-rah KWAH-troh pehr-SOH-nahs, pohr fah-BOHR.
+12-27 21:25:20.792  4865  4915 I CallHelperTest: KEY STATUS Saved, but the API key was rejected.
+12-27 21:25:27.908  4865  4915 I CallHelperTest: AI OPENS Hallo, hier spricht ein automatischer Assistent. Ich rufe im Auftrag von Dave an. Ich möchte morgen um 19:30 Uhr einen Tisch für 4 Personen buchen.
+12-27 21:25:29.865  4865  4915 I CallHelperTest: AI ANSWERS Mein Name ist Dave.
+12-27 21:25:31.226  4865  4915 I CallHelperTest: AI HEARD Unfortunately, we are fully at 7:30 too nine o'clock
+12-27 21:26:38.201  4865  4915 I CallHelperTest: SAID Hello, I would like to book a table. -> Hallo, ich möchte einen Tisch buchen. | ttsReady=true status=''
+12-27 21:26:38.667  4865  4915 I CallHelperTest: HEARD Für wie viele Personen? -> For how many people? | hints=[For … people, please., Just for two people, please., Could you repeat that more slowly, please?]
+12-27 21:26:41.328  4865  4915 I CallHelperTest: SAID For four people, please. -> Für vier Personen bitte.
+12-27 21:26:47.663  4865  4915 I CallHelperTest: WHATSAPP content://com.android.contacts/data/3 vnd.android.cursor.item/vnd.com.whatsapp.voip.call com.whatsapp | chat https://wa.me/49301234567
+12-27 21:26:51.665  4865  4915 I CallHelperTest: GERMAN PHRASES [Hallo, ich verwende eine Übersetzungs-App für diesen Anruf. Ist das okay?, Hallo, ich rufe mit einer Anfrage an., Ja, bitte., Nein, danke., Vielen Dank für Ihre Hilfe. Auf Wiedersehen!]
+12-27 21:27:11.742  4865  4915 I CallHelperTest: LISTEN info=Downloading German speech recognition: 33% listening=true status=''
+12-27 21:27:33.223  4865  4915 I CallHelperTest: WHO ok  trained=true 'Restaurant Adler, guten Abend.' score=-0.78 language=-0.16 voice=-0.17 clue=-0.42 heard='lässt tyrann adler guten abend' parts=1
+12-27 21:27:35.319  4865  4915 I CallHelperTest: WHO ok  trained=true 'Hello, I would like to book a table.' score=0.52 language=0.34 voice=0.17 clue=0.04 heard='hello i would like to book a table' parts=1
+12-27 21:27:37.471  4865  4915 I CallHelperTest: WHO ok  trained=true 'Für wie viele Personen?' score=-0.75 language=-0.49 voice=-0.20 clue=-0.16 heard='für wie viele personen' parts=1
+12-27 21:27:39.009  4865  4915 I CallHelperTest: WHO ok  trained=true 'For four people, please.' score=0.37 language=0.16 voice=0.20 clue=0.04 heard='for for people please' parts=1
+12-27 21:27:40.753  4865  4915 I CallHelperTest: WHO ok  trained=true 'Um wie viel Uhr?' score=-0.85 language=-0.46 voice=-0.20 clue=-0.16 heard='um wieviel uhr' parts=1
+12-27 21:27:42.240  4865  4915 I CallHelperTest: WHO ok  trained=true 'At seven o'clock.' score=0.45 language=0.24 voice=0.20 clue=0.04 heard='at seven o'clock' parts=1
+12-27 21:27:44.655  4865  4915 I CallHelperTest: WHO ok  trained=true 'Leider sind wir heute Abend ausgebucht.' score=-0.40 language=-0.01 voice=-0.20 clue=-0.16 heard='leider sind wir heute abend aufgeblüht' parts=1
+12-27 21:27:46.439  4865  4915 I CallHelperTest: WHO ok  trained=true 'Do you have anything later?' score=0.40 language=0.19 voice=0.20 clue=0.04 heard='the you have anything later' parts=1
+12-27 21:27:49.294  4865  4915 I CallHelperTest: WHO ok  trained=true 'Ich kann Ihnen um halb neun etwas anbieten.' score=-0.56 language=-0.29 voice=-0.20 clue=-0.04 heard='ich kann ihnen um halb neun etwas anbieten' parts=1
+12-27 21:27:51.126  4865  4915 I CallHelperTest: WHO ok  trained=true 'Okay, that is perfect.' score=0.43 language=0.22 voice=0.20 clue=0.04 heard='okay that is perfect' parts=1
+12-27 21:27:53.129  4865  4915 I CallHelperTest: WHO ok  trained=true 'Auf welchen Namen?' score=-0.33 language=0.06 voice=-0.20 clue=-0.16 heard='auf welchen namen' parts=1
+12-27 21:27:54.507  4865  4915 I CallHelperTest: WHO ok  trained=true 'My name is Smith.' score=0.62 language=0.41 voice=0.20 clue=0.04 heard='my name is smith' parts=1
+12-27 21:27:56.651  4865  4915 I CallHelperTest: WHO ok  trained=true 'Und Ihre Telefonnummer?' score=-0.44 language=-0.05 voice=-0.20 clue=-0.16 heard='und ihre telefonnummer' parts=1
+12-27 21:27:58.386  4865  4915 I CallHelperTest: WHO ok  trained=true 'Can you repeat that please?' score=0.32 language=0.11 voice=0.20 clue=0.04 heard='can you repeat that please' parts=1
+12-27 21:27:59.545  4865  4915 I CallHelperTest: WHO ok  trained=true 'Ja.' score=-0.07 language=0.00 voice=0.00 clue=-0.04 heard='ja' parts=1
+12-27 21:28:00.534  4865  4915 I CallHelperTest: WHO ok  trained=true 'Yes.' score=0.01 language=0.00 voice=0.00 clue=0.04 heard='yes' parts=1
+12-27 21:28:03.406  4865  4915 I CallHelperTest: WHO ok  trained=true 'Okay, das habe ich notiert.' score=-0.44 language=-0.17 voice=-0.20 clue=-0.04 heard='okay das habe ich nun hier' parts=1
+12-27 21:28:05.240  4865  4915 I CallHelperTest: WHO ok  trained=true 'Thank you, goodbye.' score=0.27 language=0.09 voice=0.17 clue=0.04 heard='thank you goodbye' parts=1
+12-27 21:28:08.260  4865  4915 I CallHelperTest: WHO ok  trained=false 'Restaurant Adler, guten Abend.' score=-0.64 language=-0.19 voice=0.00 clue=-0.42 heard='lässt tyrann adler guten abend' parts=1
+12-27 21:28:10.240  4865  4915 I CallHelperTest: WHO ok  trained=false 'Hello, I would like to book a table.' score=0.47 language=0.46 voice=0.00 clue=0.04 heard='hello i would like to book a table' parts=1
+12-27 21:28:12.290  4865  4915 I CallHelperTest: WHO ok  trained=false 'Für wie viele Personen?' score=-0.65 language=-0.46 voice=0.00 clue=-0.16 heard='für wie viele personen' parts=1
+12-27 21:28:13.785  4865  4915 I CallHelperTest: WHO ok  trained=false 'For four people, please.' score=0.10 language=0.09 voice=0.00 clue=0.04 heard='for for people please' parts=1
+12-27 21:28:15.547  4865  4915 I CallHelperTest: WHO ok  trained=false 'Um wie viel Uhr?' score=-0.64 language=-0.45 voice=0.00 clue=-0.16 heard='um wieviel uhr' parts=1
+12-27 21:28:16.992  4865  4915 I CallHelperTest: WHO ok  trained=false 'At seven o'clock.' score=0.15 language=0.14 voice=0.00 clue=0.04 heard='at seven o'clock' parts=1
+12-27 21:28:19.282  4865  4915 I CallHelperTest: WHO ok  trained=false 'Leider sind wir heute Abend ausgebucht.' score=-0.20 language=-0.01 voice=0.00 clue=-0.16 heard='leider sind hier heute abend aufgeblüht' parts=1
+12-27 21:28:20.891  4865  4915 I CallHelperTest: WHO ok  trained=false 'Do you have anything later?' score=0.28 language=0.27 voice=0.00 clue=0.04 heard='the you have anything later' parts=1
+12-27 21:28:23.751  4865  4915 I CallHelperTest: WHO ok  trained=false 'Ich kann Ihnen um halb neun etwas anbieten.' score=-0.39 language=-0.32 voice=0.00 clue=-0.04 heard='ich kann ihnen um halb neun etwas anbieten' parts=1
+12-27 21:28:25.650  4865  4915 I CallHelperTest: WHO ok  trained=false 'Okay, that is perfect.' score=0.26 language=0.25 voice=0.00 clue=0.04 heard='okay that is perfect' parts=1
+12-27 21:28:27.400  4865  4915 I CallHelperTest: WHO ok  trained=false 'Auf welchen Namen?' score=-0.02 language=0.17 voice=0.00 clue=-0.16 heard='auf welchen namen' parts=1
+12-27 21:28:28.703  4865  4915 I CallHelperTest: WHO ok  trained=false 'My name is Smith.' score=0.38 language=0.37 voice=0.00 clue=0.04 heard='my name is smith' parts=1
+12-27 21:28:30.871  4865  4915 I CallHelperTest: WHO ok  trained=false 'Und Ihre Telefonnummer?' score=-0.47 language=-0.28 voice=0.00 clue=-0.16 heard='und ihre telefonnummer' parts=1
+12-27 21:28:32.457  4865  4915 I CallHelperTest: WHO ok  trained=false 'Can you repeat that please?' score=0.14 language=0.13 voice=0.00 clue=0.04 heard='can you repeat that please' parts=1
+12-27 21:28:33.588  4865  4915 I CallHelperTest: WHO ok  trained=false 'Ja.' score=-0.07 language=0.00 voice=0.00 clue=-0.04 heard='ja' parts=1
+12-27 21:28:34.559  4865  4915 I CallHelperTest: WHO ok  trained=false 'Yes.' score=0.01 language=0.00 voice=0.00 clue=0.04 heard='yes' parts=1
+12-27 21:28:37.344  4865  4915 I CallHelperTest: WHO ok  trained=false 'Okay, das habe ich notiert.' score=-0.29 language=-0.22 voice=0.00 clue=-0.04 heard='wo kein da habe ich nun hier' parts=1
+12-27 21:28:38.947  4865  4915 I CallHelperTest: WHO ok  trained=false 'Thank you, goodbye.' score=0.14 language=0.13 voice=0.00 clue=0.04 heard='thank you goodbye' parts=1
+12-27 21:28:49.025  4865  4915 I CallHelperTest: WHO ok  trained=true 'Restaurant Adler, guten Abend.' score=-0.81 language=-0.33 voice=-0.03 clue=-0.42 heard='lässt woran adler guten abend' parts=1
+12-27 21:28:50.970  4865  4915 I CallHelperTest: WHO ok  trained=true 'Hello, I would like to book a table.' score=0.34 language=0.16 voice=0.17 clue=0.04 heard='hello i would like to book a table' parts=1
+12-27 21:28:53.055  4865  4915 I CallHelperTest: WHO ok  trained=true 'Für wie viele Personen?' score=-0.59 language=-0.40 voice=-0.20 clue=-0.16 heard='für wie viele personen' parts=1
+12-27 21:28:54.656  4865  4915 I CallHelperTest: WHO ok  trained=true 'For four people, please.' score=0.49 language=0.32 voice=0.16 clue=0.04 heard='for for people please' parts=1
+12-27 21:28:56.356  4865  4915 I CallHelperTest: WHO ok  trained=true 'Um wie viel Uhr?' score=-0.80 language=-0.50 voice=-0.20 clue=-0.16 heard='um wieviel uhr' parts=1
+12-27 21:28:57.815  4865  4915 I CallHelperTest: WHO ok  trained=true 'At seven o'clock.' score=0.55 language=0.38 voice=0.16 clue=0.04 heard='at seven o'clock' parts=1
+12-27 21:29:00.213  4865  4915 I CallHelperTest: WHO ok  trained=true 'Leider sind wir heute Abend ausgebucht.' score=-0.34 language=-0.06 voice=-0.17 clue=-0.16 heard='leider sind wir heute abend aufgeblüht' parts=1
+12-27 21:29:01.909  4865  4915 I CallHelperTest: WHO ok  trained=true 'Do you have anything later?' score=0.26 language=0.06 voice=0.19 clue=0.04 heard='do you have anything later' parts=1
+12-27 21:29:04.661  4865  4915 I CallHelperTest: WHO ok  trained=true 'Ich kann Ihnen um halb neun etwas anbieten.' score=-0.54 language=-0.31 voice=-0.20 clue=-0.04 heard='ich kann ihnen um halb neun etwas anbieten' parts=1
+12-27 21:29:06.297  4865  4915 I CallHelperTest: WHO ok  trained=true 'Okay, that is perfect.' score=0.15 language=0.00 voice=0.14 clue=0.04 heard='okay that is perfect' parts=1
+12-27 21:29:08.045  4865  4915 I CallHelperTest: WHO ok  trained=true 'Auf welchen Namen?' score=-0.14 language=0.22 voice=-0.17 clue=-0.16 heard='auf welchem namen' parts=1
+12-27 21:29:09.474  4865  4915 I CallHelperTest: WHO ok  trained=true 'My name is Smith.' score=0.35 language=0.26 voice=0.08 clue=0.04 heard='my name is smith' parts=1
+12-27 21:29:11.465  4865  4915 I CallHelperTest: WHO ok  trained=true 'Und Ihre Telefonnummer?' score=-0.53 language=-0.20 voice=-0.19 clue=-0.16 heard='und ihre telefonnummer' parts=1
+12-27 21:29:13.067  4865  4915 I CallHelperTest: WHO ok  trained=true 'Can you repeat that please?' score=0.18 language=0.06 voice=0.11 clue=0.04 heard='can you repeat that please' parts=1
+12-27 21:29:14.172  4865  4915 I CallHelperTest: WHO ok  trained=true 'Ja.' score=-0.07 language=0.00 voice=0.00 clue=-0.04 heard='ja' parts=1
+12-27 21:29:15.175  4865  4915 I CallHelperTest: WHO ok  trained=true 'Yes.' score=0.22 language=0.21 voice=0.00 clue=0.04 heard='yes' parts=1
+12-27 21:29:17.854  4865  4915 I CallHelperTest: WHO ok  trained=true 'Okay, das habe ich notiert.' score=-0.36 language=-0.11 voice=-0.20 clue=-0.04 heard='wo kein das habe ich nur hier' parts=1
+12-27 21:29:19.340  4865  4915 I CallHelperTest: WHO ok  trained=true 'Thank you, goodbye.' score=0.20 language=0.12 voice=0.07 clue=0.04 heard='thank you good bye' parts=1
+12-27 21:29:22.010  4865  4915 I CallHelperTest: WHO ok  trained=false 'Restaurant Adler, guten Abend.' score=-0.64 language=-0.19 voice=0.00 clue=-0.42 heard='lässt voran adler guten abend' parts=1
+12-27 21:29:23.988  4865  4915 I CallHelperTest: WHO ok  trained=false 'Hello, I would like to book a table.' score=0.22 language=0.21 voice=0.00 clue=0.04 heard='hello i would like to book a table' parts=1
+12-27 21:29:25.961  4865  4915 I CallHelperTest: WHO ok  trained=false 'Für wie viele Personen?' score=-0.35 language=-0.16 voice=0.00 clue=-0.16 heard='für wie viele personen' parts=1
+12-27 21:29:27.411  4865  4915 I CallHelperTest: WHO ok  trained=false 'For four people, please.' score=0.21 language=0.20 voice=0.00 clue=0.04 heard='for for people please' parts=1
+12-27 21:29:29.107  4865  4915 I CallHelperTest: WHO ok  trained=false 'Um wie viel Uhr?' score=-0.58 language=-0.39 voice=0.00 clue=-0.16 heard='um wieviel uhr' parts=1
+12-27 21:29:30.429  4865  4915 I CallHelperTest: WHO ok  trained=false 'At seven o'clock.' score=0.17 language=0.16 voice=0.00 clue=0.04 heard='at seven o'clock' parts=1
+12-27 21:29:32.720  4865  4915 I CallHelperTest: WHO ok  trained=false 'Leider sind wir heute Abend ausgebucht.' score=-0.15 language=0.04 voice=0.00 clue=-0.16 heard='leider sind wir heute abend aufgeblüht' parts=1
+12-27 21:29:34.277  4865  4915 I CallHelperTest: WHO ok  trained=false 'Do you have anything later?' score=0.01 language=-0.00 voice=0.00 clue=0.04 heard='do you have anything later' parts=1
+12-27 21:29:36.877  4865  4915 I CallHelperTest: WHO ok  trained=false 'Ich kann Ihnen um halb neun etwas anbieten.' score=-0.39 language=-0.32 voice=0.00 clue=-0.04 heard='ich kann ihnen um halb neun etwas anbieten' parts=1
+12-27 21:29:38.469  4865  4915 I CallHelperTest: WHO ok  trained=false 'Okay, that is perfect.' score=0.06 language=0.05 voice=0.00 clue=0.04 heard='okay that is perfect' parts=1
+12-27 21:29:40.316  4865  4915 I CallHelperTest: WHO ok  trained=false 'Auf welchen Namen?' score=-0.02 language=0.17 voice=0.00 clue=-0.16 heard='auf welchem namen' parts=1
+12-27 21:29:41.681  4865  4915 I CallHelperTest: WHO ok  trained=false 'My name is Smith.' score=0.32 language=0.31 voice=0.00 clue=0.04 heard='my name is smith' parts=1
+12-27 21:29:43.715  4865  4915 I CallHelperTest: WHO ok  trained=false 'Und Ihre Telefonnummer?' score=-0.55 language=-0.36 voice=0.00 clue=-0.16 heard='und ihre telefonnummer' parts=1
+12-27 21:29:45.277  4865  4915 I CallHelperTest: WHO ok  trained=false 'Can you repeat that please?' score=0.07 language=0.06 voice=0.00 clue=0.04 heard='can you repeat that please' parts=1
+12-27 21:29:46.371  4865  4915 I CallHelperTest: WHO ok  trained=false 'Ja.' score=-0.07 language=0.00 voice=0.00 clue=-0.04 heard='ja' parts=1
+12-27 21:29:47.350  4865  4915 I CallHelperTest: WHO ok  trained=false 'Yes.' score=0.30 language=0.29 voice=0.00 clue=0.04 heard='yes' parts=1
+12-27 21:29:49.671  4865  4915 I CallHelperTest: WHO BAD trained=false 'Okay, das habe ich notiert.' score=0.07 language=0.14 voice=0.00 clue=-0.04 heard='okay that habit nokia' parts=1
+12-27 21:29:51.057  4865  4915 I CallHelperTest: WHO ok  trained=false 'Thank you, goodbye.' score=0.10 language=0.17 voice=0.00 clue=-0.04 heard='thank you good bye' parts=1
+12-27 21:29:51.057  4865  4915 I CallHelperTest: WHO RESULT trained 36 of 36, untrained 35
+12-27 21:30:02.481  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:03.473  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:04.481  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:05.485  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:06.481  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:07.478  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:08.481  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:09.473  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:10.480  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:11.472  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:12.481  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:13.473  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:14.480  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
+12-27 21:30:15.472  6213 10321 I CallHelperTest: FAKECALL mode=3 itsMicSilenced=false
