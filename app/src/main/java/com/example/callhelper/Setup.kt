@@ -2,6 +2,7 @@ package com.example.callhelper
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -35,8 +36,10 @@ val PHONE_PERMISSIONS = arrayOf(Manifest.permission.CALL_PHONE, Manifest.permiss
 fun Context.allowed(vararg permissions: String) =
     permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
+/** Opens the first of [intents] that exists. From a screen it stays in our own task, so Back returns here
+ *  and Settings never shows the page it was left on last time. */
 fun Context.openFirst(vararg intents: Intent): Boolean = intents.any { i ->
-    runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    runCatching { startActivity(if (this is Activity) i else i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 }
 
 private fun Context.appInfo() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))

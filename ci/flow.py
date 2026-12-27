@@ -58,7 +58,7 @@ need(bool(find("Still off.*")), "helper shows how to unblock after Android refus
 tap("Open App info"); tap("More options"); shot("s7_three_dots"); tap("Allow restricted settings"); time.sleep(1)
 print("FLOW restricted op after allowing:", op(), flush=True)
 sh(f"am start -n {PKG}/.MainActivity")
-tap("Open Accessibility"); tap("Call Helper"); shot("s8_service_page")
+tap("Open Accessibility"); need(bool(find("Downloaded apps")), "Accessibility page opened, not the old App info page"); tap("Call Helper"); shot("s8_service_page")
 tap("Use Call Helper"); shot("s9_android_confirm"); tap("Allow", 8, last=True)
 need(wait(lambda: PKG in top(), 10), "came straight back to the app after switching on")
 need(bool(find("Everything it needs is ready.*", 30)), "all needed steps done"); shot("s10_done")
