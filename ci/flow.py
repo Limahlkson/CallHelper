@@ -122,7 +122,7 @@ need(bool(find("New call")), "back to normal after the call"); shot("d5_after_ca
 # Calling straight from Google Maps: the phone's own dialler makes the call, we only wait for speaker
 sh(f"am start -n {PKG}/.MainActivity"); tap("^New call$"); tap("^Maps$"); time.sleep(4); shot("m1_maps")
 need("com.google.android.apps.maps" in top(), "our Maps button opened Google Maps")
-sh("am start -a android.intent.action.CALL -d tel:0307771234"); time.sleep(3)
+sh("am start -a android.intent.action.CALL -d tel:0307771234"); time.sleep(9)
 need(PKG not in top(), "stays out of the way until speaker is on"); shot("m2_call_screen")
 adb("emu", "gsm", "accept", "0307771234"); time.sleep(2); tap("^Speaker$")
 need(wait(lambda: PKG in top(), 15), "Call Helper opened by itself when speaker came on"); time.sleep(3); shot("m3_popped_up")

@@ -424,7 +424,15 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             while (!inCall()) { if (System.currentTimeMillis() > giveUp) return@launch; delay(400) }
             leftForMapsAt = 0L
             val since = System.currentTimeMillis()
-            while (inCall() && !speakerOn() && !(placedHere && System.currentTimeMillis() - since > 5000)) delay(400)
+            if (placedHere) {
+                while (inCall() && !speakerOn() && System.currentTimeMillis() - since < 5000) delay(400)
+            } else {
+                // Right after a call starts Android can still report the speaker setting of the previous one,
+                // so ignore the first seconds and only believe it once it has held for a moment.
+                delay(3000)
+                var steady = 0
+                while (inCall() && steady < 4) { steady = if (speakerOn()) steady + 1 else 0; delay(300) }
+            }
             delay(1200) // let the phone's own call screen open first
             if (!inCall()) return@launch
             if (!placedHere) { newCall(); dialOpen = false }
