@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    if (vm.askSetup) SetupScreen(vm) else if (vm.dialOpen) DialScreen(vm) else Screen(vm)
+                    if (vm.askSetup) SetupScreen(vm) else if (vm.dialOpen) DialScreen(vm) else if (vm.historyOpen) HistoryScreen(vm) else Screen(vm)
                 }
             }
         }
@@ -87,6 +87,7 @@ private fun Screen(vm: CallViewModel) {
                         text = { Text("Setup helper") },
                         onClick = { menu = false; vm.askSetup = true },
                     )
+                    DropdownMenuItem(text = { Text("Previous talks") }, onClick = { menu = false; vm.historyOpen = true })
                     DropdownMenuItem(text = { Text("Clear conversation") }, onClick = { menu = false; vm.newCall() })
                     DropdownMenuItem(
                         text = { Text(if (vm.hasKey) "AI hints: on" else "Add API key") },
@@ -134,6 +135,9 @@ private fun Screen(vm: CallViewModel) {
                     else "To use this during a call on this phone, open Menu and choose Setup helper. Or make the call on another phone, on speaker, next to this one.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+            if (vm.bubbles.isEmpty() && !vm.onCall && vm.talks.isNotEmpty()) item {
+                OutlinedButton(onClick = { vm.historyOpen = true }, Modifier.padding(top = 12.dp)) { Text("Previous talks (${vm.talks.size})") }
             }
             items(vm.bubbles.reversed()) { b -> BubbleView(b) { vm.repeatAloud(b) } }
         }
@@ -237,17 +241,17 @@ fun LangPicker(label: String, value: Lang, modifier: Modifier, onPick: (Lang) ->
 }
 
 @Composable
-private fun BubbleView(b: Bubble, onTap: () -> Unit) {
+fun BubbleView(b: Bubble, onTap: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (b.mine) Alignment.End else Alignment.Start) {
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = if (b.mine) scheme.primaryContainer else scheme.secondaryContainer,
-            modifier = Modifier.widthIn(max = 320.dp).testTag(if (b.mine) "mine" else "theirs").clickable(enabled = b.mine, onClick = onTap),
+            modifier = Modifier.widthIn(max = 320.dp).testTag(if (b.mine) "mine" else "theirs").clickable(enabled = b.mine && onTap != null) { onTap?.invoke() },
         ) {
             Column(Modifier.padding(10.dp)) {
-                Text(if (b.mine) "You (tap to repeat)" else "Them", style = MaterialTheme.typography.labelSmall)
-                if (b.mine && CallEarService.on) { // same phone: the user may need to read the translation out
+                Text(if (!b.mine) "Them" else if (onTap != null) "You (tap to repeat)" else "You", style = MaterialTheme.typography.labelSmall)
+                if (b.mine && onTap != null && CallEarService.on) { // same phone: the user may need to read the translation out
                     Text(b.translated, style = MaterialTheme.typography.titleLarge)
                     Text(b.original, style = MaterialTheme.typography.bodyMedium)
                 } else {

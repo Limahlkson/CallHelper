@@ -56,6 +56,15 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     var phonePrepDone by mutableStateOf(prefs.getBoolean("phone_prep_done", false)); private set
     internal var isVivo = listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("vivo", true) || it.equals("iqoo", true) }
 
+    // Previous talks
+    private val store = HistoryStore(app)
+    val talks = mutableStateListOf<Talk>().apply { addAll(store.load()) } // newest first
+    var historyOpen by mutableStateOf(false)
+    var keepHistory by mutableStateOf(prefs.getBoolean("keep_history", true)); private set
+    private var talkId = 0L
+    private var talkName = ""
+    private var talkNumber = ""
+
     // Dialler
     var dialOpen by mutableStateOf(false)
     var number by mutableStateOf("")
@@ -117,6 +126,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     fun newCall() {
         hintJob?.cancel(); stopListening(); tts?.stop()
         bubbles.clear(); hints.clear(); usedEnglish.clear(); draft = ""; lastSaid = null
+        talkId = 0L; talkName = ""; talkNumber = ""
         prepare()
     }
 
@@ -177,7 +187,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             busy = true; status = ""
             try {
                 val out = translator.translate(clean, mine, theirs)
-                bubbles.add(Bubble(true, clean, out, theirs.name))
+                addLine(Bubble(true, clean, out, theirs.name))
                 draft = ""; lastSaid = out; lastSaidAt = System.currentTimeMillis()
                 speak(out)
                 refreshHints(heard = null)
@@ -187,6 +197,31 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 status = "Could not translate that. Check your internet if this is the first use."
             } finally { busy = false }
         }
+    }
+
+    /** Shows a line and saves the talk so far, so nothing is lost if the app closes mid-call. */
+    private fun addLine(b: Bubble) {
+        bubbles.add(b)
+        if (!keepHistory) return
+        if (talkId == 0L) talkId = System.currentTimeMillis()
+        val t = Talk(talkId, talkName, talkNumber, scenario.title, mine.name, theirs.name, bubbles.toList())
+        val at = talks.indexOfFirst { it.id == talkId }
+        if (at >= 0) talks[at] = t else talks.add(0, t)
+        while (talks.size > 300) talks.removeAt(talks.lastIndex)
+        store.save(talks.toList())
+    }
+
+    @JvmName("changeKeepHistory")
+    fun setKeepHistory(on: Boolean) { keepHistory = on; prefs.edit().putBoolean("keep_history", on).apply() }
+    fun deleteTalk(id: Long) { talks.removeAll { it.id == id }; store.save(talks.toList()) }
+    fun deleteAllTalks() { talks.clear(); store.save(emptyList()) }
+
+    fun callAgain(t: Talk) {
+        LANGUAGES.firstOrNull { it.name == t.mine }?.let { mine = it }
+        LANGUAGES.firstOrNull { it.name == t.theirs }?.let { theirs = it }
+        saveLangs()
+        pickScenario(SCENARIOS.indexOfFirst { it.title == t.scenario }.coerceAtLeast(0))
+        number = t.number; placeName = t.name; dialNote = ""; historyOpen = false; dialOpen = true
     }
 
     fun repeatAloud(b: Bubble) { if (b.mine) speak(b.translated) }
@@ -274,7 +309,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val inMine = translator.translate(heard, theirs, mine)
-                bubbles.add(Bubble(false, heard, inMine, theirs.name))
+                addLine(Bubble(false, heard, inMine, theirs.name))
                 refreshHints(heard)
             } catch (e: CancellationException) {
                 throw e
@@ -350,7 +385,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 val n = PhoneNumbers.clean(intent.data?.schemeSpecificPart ?: return)
                 if (n.isBlank()) return
-                number = n; placeName = ""; dialNote = ""; askSetup = false; dialOpen = true
+                number = n; placeName = ""; dialNote = ""; askSetup = false; historyOpen = false; dialOpen = true
             }
             Intent.ACTION_SEND -> {
                 val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
@@ -358,7 +393,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 val n = PhoneNumbers.find(text)
                 number = n.orEmpty(); placeName = PhoneNumbers.nameIn(text).orEmpty()
                 dialNote = if (n == null) "Google Maps did not include the phone number. Hold the number in Maps to copy it, then tap Paste." else ""
-                askSetup = false; dialOpen = true
+                askSetup = false; historyOpen = false; dialOpen = true
             }
         }
     }
@@ -406,6 +441,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         newCall()
+        talkName = placeName; talkNumber = PhoneNumbers.clean(number)
         try {
             telecom.placeCall(uri, Bundle().apply { putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, true) })
         } catch (e: SecurityException) { dialNote = "Allow Phone so the app can dial."; return }
@@ -444,7 +480,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     private var resumed = false
     fun onResume() { resumed = true; CallEarService.returnWhenOn = false; refreshCall(); resumeListening() }
     fun onPause() { resumed = false }
-    private fun resumeListening() { if (listenOnReturn && inCall()) { listenOnReturn = false; askSetup = false; listen() } }
+    private fun resumeListening() { if (listenOnReturn && inCall()) { listenOnReturn = false; askSetup = false; historyOpen = false; listen() } }
 
     /** Polled while the app is on screen. */
     fun refreshCall() {

@@ -112,6 +112,30 @@ class AppTest {
         rule.onNodeWithTag("listen").assertIsDisplayed()
     }
 
+    @Test fun previousTalksSavedScrolledAndCalledAgain() {
+        rule.runOnUiThread { vm.deleteAllTalks(); vm.newCall() }
+        rule.waitUntil(60_000) { !vm.preparing }
+        rule.runOnUiThread { vm.say("For four people, please.") }
+        rule.waitUntil(30_000) { vm.bubbles.size == 1 }
+        rule.runOnUiThread { vm.onHeard("Um wie viel Uhr?") }
+        rule.waitUntil(30_000) { vm.bubbles.size == 2 }
+        assertEquals("one talk, both lines", listOf(2), HistoryStore(rule.activity).load().map { it.lines.size })
+        // Older talks underneath, to prove the list scrolls
+        val line = vm.bubbles[0]
+        rule.runOnUiThread { for (i in 1..20) vm.talks.add(Talk(1_790_000_000_000 - i * 86_400_000L, "Restaurant $i", "+49301234$i", "Book a table", "English", "German", List(12) { line })) }
+        rule.runOnUiThread { vm.newCall() }
+        rule.onNodeWithText("Previous talks (21)").performClick()
+        shot("10_previous_talks")
+        rule.onNodeWithTag("talks").performScrollToNode(hasText("Restaurant 20"))
+        rule.onNodeWithText("Restaurant 20").performClick()
+        shot("11_one_talk")
+        rule.onNodeWithText("Call again").performClick()
+        rule.onNodeWithTag("number").assertTextEquals("+4930123420")
+        rule.onNodeWithText("Restaurant 20").assertIsDisplayed()
+        rule.runOnUiThread { vm.dialOpen = false; vm.deleteAllTalks() }
+        assertTrue(HistoryStore(rule.activity).load().isEmpty())
+    }
+
     @Test fun diallerKeypad() {
         rule.onNodeWithText("New call").performClick()
         "+4930".forEach { rule.onNodeWithTag("key$it").performScrollTo().performClick() }
