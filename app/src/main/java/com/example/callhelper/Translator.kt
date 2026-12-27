@@ -6,6 +6,8 @@ import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -29,7 +31,9 @@ class OfflineTranslator {
                     .build()
             )
         }
-        client.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
+        // A download can hang without ever failing: give up after a while, so the user can try again.
+        withTimeoutOrNull(120_000) { client.downloadModelIfNeeded(DownloadConditions.Builder().build()).await(); true }
+            ?: throw IOException("the language pack download took too long")
         return client.translate(text).await()
     }
 

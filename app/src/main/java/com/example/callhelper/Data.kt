@@ -120,3 +120,10 @@ fun germanTimesAsDigits(text: String): String = GERMAN_TIME.replace(text) { m ->
         else -> "$before:45 Uhr" // viertel vor, drei viertel
     }
 }
+
+private val GERMAN_MORNING = Regex("morgens|früh|vormittag|nachts|am morgen", RegexOption.IGNORE_CASE)
+private val INVENTED_AM = Regex("(\\d{1,2}(?::\\d{2})?) ?(?:a\\.m\\.|am\\b)", RegexOption.IGNORE_CASE)
+
+/** Germans say "halb acht" for morning and evening alike, but the translator adds "am". Takes it out unless they said so. */
+fun withoutInventedAm(german: String, english: String): String =
+    if (GERMAN_MORNING.containsMatchIn(german)) english else INVENTED_AM.replace(english) { it.groupValues[1] }

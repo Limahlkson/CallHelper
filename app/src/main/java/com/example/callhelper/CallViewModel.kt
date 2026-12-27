@@ -471,7 +471,11 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) { status = "Could not translate what they said." }
     }
 
-    private suspend fun fromThem(text: String, to: Lang) = translator.translate(if (theirs == GERMAN) germanTimesAsDigits(text) else text, theirs, to)
+    private suspend fun fromThem(text: String, to: Lang): String {
+        if (theirs != GERMAN) return translator.translate(text, theirs, to)
+        val out = translator.translate(germanTimesAsDigits(text), theirs, to)
+        return if (to == ENGLISH) withoutInventedAm(text, out) else out
+    }
 
     /** The phone's own translation is shown at once; Claude's replaces it about a second later. */
     private fun improve(line: Bubble) {

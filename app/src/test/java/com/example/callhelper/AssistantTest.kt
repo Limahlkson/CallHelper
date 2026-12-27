@@ -30,6 +30,12 @@ class AssistantTest {
         assertEquals("7:45 Uhr", germanTimesAsDigits("dreiviertel acht")); assertEquals("halb voll", germanTimesAsDigits("halb voll"))
         assertEquals("um acht uhr für zwei", germanTimesAsDigits("um acht uhr für zwei"))
     }
+    @Test fun noInventedMorning() {
+        assertEquals("Unfortunately, we are fully at 7:30 too nine o'clock", withoutInventedAm("leider sind wir um halb acht voll geht auch neun uhr", "Unfortunately, we are fully at 7:30 am too nine o'clock"))
+        assertEquals("At 8 or 7:30.", withoutInventedAm("um acht oder halb acht", "At 8 a.m. or 7:30 am."))
+        assertEquals("At 8:30 am", withoutInventedAm("um halb neun morgens", "At 8:30 am")); assertEquals("I am 30", withoutInventedAm("ich bin 30", "I am 30"))
+        assertEquals("at 7:30 pm", withoutInventedAm("halb acht abends", "at 7:30 pm")); assertEquals("30 amazing dishes", withoutInventedAm("30 tolle", "30 amazing dishes"))
+    }
     @Test fun whoDecides() {
         fun t(m: String, a: Double, s: String, b: Double, v: DoubleArray? = null) = Turn(Side(m, a), Side(s, b), v, if (v == null) 0 else 200)
         val me = doubleArrayOf(1.0, 0.0); val other = doubleArrayOf(0.0, 1.0); val who = Who(me)

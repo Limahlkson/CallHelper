@@ -183,6 +183,8 @@ class AppTest {
         rule.runOnUiThread { vm.onTurn(turn("leader sin wear", 0.6, "leider sind wir um halb acht voll geht auch neun uhr", 1.0)) }
         rule.waitUntil(30_000) { vm.aiAsk.isNotBlank() && vm.hints.isNotEmpty() }
         assertEquals(5, vm.bubbles.size)
+        Log.i("CallHelperTest", "AI HEARD ${vm.bubbles[4].translated}")
+        assertTrue(vm.bubbles[4].translated, "7:30" in vm.bubbles[4].translated && !Regex("\\d ?am\\b").containsMatchIn(vm.bubbles[4].translated))
         shot("19_ai_asks")
         begin(Mode.TALK)
     }
