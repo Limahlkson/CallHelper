@@ -54,7 +54,7 @@ fun DialScreen(vm: CallViewModel) {
                         )
                         Button(onClick = { vm.openMaps(ctx) }) { Text("Maps") }
                     }
-                    Text("In Google Maps tap Call and pick Call Helper if your phone asks. Or copy the number and come back: it fills in here.", style = MaterialTheme.typography.bodySmall)
+                    Text("In Google Maps, tap Call and turn on speaker: Call Helper opens by itself. Or copy the number and come back: it fills in here.", style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (vm.dialNote.isNotBlank()) Text(vm.dialNote, Modifier.testTag("dialNote"), style = MaterialTheme.typography.bodyMedium)

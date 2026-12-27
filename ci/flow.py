@@ -19,7 +19,7 @@ def match(ns, t):
     return [n for n in ns if r.fullmatch(n.get("text") or "") or r.fullmatch(n.get("content-desc") or "")]
 # Reading the UI tree makes Android switch accessibility services off for a moment, which is exactly what
 # is being tested. Once ours is on, read screenshots with OCR instead.
-OCR = False
+OCR = False; SOFT = False; FAILED = []
 def ocr(png="/tmp/o.png"):
     if png == "/tmp/o.png": open(png, "wb").write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
     out = []
@@ -43,7 +43,11 @@ def find(t, secs=20):
         time.sleep(1)
 def tap(t, secs=20, last=False):
     m = find(t, secs)
-    if not m: shot("FAIL"); print("texts:", [n.get("text") for n in (ocr() if OCR else nodes()) if n.get("text")]); sys.exit(f"FLOW FAIL: could not find '{t}'")
+    if not m:
+        shot("FAIL"); print("texts:", [n.get("text") for n in (ocr() if OCR else nodes()) if n.get("text")])
+        print(f"FLOW FAIL: could not find '{t}'", flush=True)
+        if not SOFT: sys.exit(1)
+        FAILED.append(t); return
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", m[-1 if last else 0].get("bounds")))
     sh(f"input tap {(x1+x2)//2} {(y1+y2)//2}"); time.sleep(1.5)
 def top(): return (re.search(r"topResumedActivity=.*? (\S+/\S+)", sh("dumpsys activity activities")) or [0, "?"])[1]
@@ -52,7 +56,8 @@ def need(ok, what):
     if not ok:
         shot("FAIL")
         if OCR: print("OCR reads:", [n["text"] for n in ocr()][:60])
-        sys.exit(1)
+        if not SOFT: sys.exit(1)
+        FAILED.append(what); shot(f"FAIL{len(FAILED)}") # after setup, carry on so one run shows every problem
 def wait(f, secs):
     end = time.time() + secs
     while not f():
@@ -91,6 +96,7 @@ need(bool(find("Everything it needs is ready.*", 30)), "all needed steps done");
 tap("Start using Call Helper")
 
 # Google Maps hand-offs
+SOFT = True
 sh(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Restaurant Adler' -n {PKG}/.MainActivity")
 need(bool(find("Google Maps did not include.*")), "share without a number explains what to do"); shot("d1_shared")
 print("FLOW Android opens tel: links with:", sh("cmd package resolve-activity --brief -a android.intent.action.DIAL -d tel:+493012345").strip().splitlines()[-1:], flush=True)
@@ -98,12 +104,12 @@ sh("input keyevent HOME"); sh("am start -a android.intent.action.DIAL -d tel:+49
 print("FLOW Google Maps installed:", "com.google.android.apps.maps" in sh("pm list packages"), flush=True)
 
 # A real (simulated network) call from our dialler
-sh(f"am start -a android.intent.action.DIAL -d tel:5551234 -n {PKG}/.MainActivity")
-need(bool(find("555.?1234")), "number filled in, not dialled"); need("mCallState=0" in sh("dumpsys telephony.registry"), "nothing dialled by itself")
+sh(f"am start -a android.intent.action.DIAL -d tel:0304441234 -n {PKG}/.MainActivity")
+need(bool(find("^0304441234$")), "number filled in, not dialled"); need("mCallState=0" in sh("dumpsys telephony.registry"), "nothing dialled by itself")
 shot("d3_dialler"); tap("Call with speaker on")
 left = wait(lambda: PKG not in top(), 10); print("FLOW call screen appeared first:", left, top(), flush=True)
 need(wait(lambda: PKG in top(), 20), "Call Helper came back over the call screen")
-adb("emu", "gsm", "accept", "5551234"); time.sleep(3)
+adb("emu", "gsm", "accept", "0304441234"); time.sleep(3)
 a = sh("dumpsys audio")
 print("FLOW audio:", [l.strip()[:160] for l in a.splitlines() if re.search(r"mode owner|actual mode|speakerphone|Active communication device|Computed Preferred", l, re.I)][:8], flush=True)
 need("MODE_IN_CALL" in a, "phone is on the call")
@@ -112,3 +118,16 @@ print("FLOW recording:", rec[-2:], flush=True); shot("d4_on_call")
 need(bool(find("Listening.*")), "listening started by itself")
 tap("End call"); need(wait(lambda: "mCallState=0" in sh("dumpsys telephony.registry"), 10), "End call hung up")
 need(bool(find("New call")), "back to normal after the call"); shot("d5_after_call")
+
+# Calling straight from Google Maps: the phone's own dialler makes the call, we only wait for speaker
+sh(f"am start -n {PKG}/.MainActivity"); tap("^New call$"); tap("^Maps$"); time.sleep(4); shot("m1_maps")
+need("com.google.android.apps.maps" in top(), "our Maps button opened Google Maps")
+sh("am start -a android.intent.action.CALL -d tel:0307771234"); time.sleep(3)
+need(PKG not in top(), "stays out of the way until speaker is on"); shot("m2_call_screen")
+adb("emu", "gsm", "accept", "0307771234"); time.sleep(2); tap("^Speaker$")
+need(wait(lambda: PKG in top(), 15), "Call Helper opened by itself when speaker came on"); time.sleep(3); shot("m3_popped_up")
+need(bool(find("Listening.*")), "listening on the call from Maps")
+tap("End call"); need(wait(lambda: "mCallState=0" in sh("dumpsys telephony.registry"), 10), "End call hung up")
+
+print("FLOW result:", "all good" if not FAILED else f"{len(FAILED)} failed: {FAILED}", flush=True)
+sys.exit(1 if FAILED else 0)
